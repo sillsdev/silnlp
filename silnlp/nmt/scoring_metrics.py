@@ -135,7 +135,7 @@ def compute_corpus_scores(
             tokenize=sacrebleu_tokenize,
         )
 
-    other_scores: Dict[str, float] = {}
+    other_scores: Dict[str, Optional[float]] = {}
     if "chrf3" in scorers:
         chrf3_score = sacrebleu.corpus_chrf(pair_sys, pair_refs, char_order=6, beta=3, remove_whitespace=True)
         other_scores["chrF3"] = chrf3_score.score
@@ -256,7 +256,7 @@ def iter_verse_scores(
                 tokenize=sacrebleu_tokenize,
             )
 
-        other_verse_scores: Dict[str, float] = {}
+        other_verse_scores: Dict[str, Optional[float]] = {}
         if "chrf3" in scorers:
             chrf3_verse_score = sacrebleu.sentence_chrf(pred, sentences, char_order=6, beta=3, remove_whitespace=True)
             other_verse_scores["chrF3"] = chrf3_verse_score.score
