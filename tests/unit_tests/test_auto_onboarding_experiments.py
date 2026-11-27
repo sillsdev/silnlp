@@ -7,7 +7,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 import pytest
 import yaml
-from auto_onboarding_experiments import (
+from machine.corpora import FileParatextProjectSettingsParser
+from machine.scripture import ALL_BOOK_IDS
+
+from silnlp.common.auto_onboarding_experiments import (
     AutoOnboarding,
     BackTranslationCheck,
     BookThresholds,
@@ -27,9 +30,6 @@ from auto_onboarding_experiments import (
     SourcePreferencesFile,
     Thresholds,
 )
-from machine.corpora import FileParatextProjectSettingsParser
-from machine.scripture import ALL_BOOK_IDS
-
 from silnlp.common.create_onboarding_experiments import NT_CANON, OT_CANON, Candidate, load_vref_books
 
 ASSETS_DIR = Path(__file__).parent.parent.parent / "silnlp" / "assets"
@@ -256,12 +256,18 @@ def test_planned_book_numbers_become_ids(request_fixture: RequestFixture):
     assert request.sign_up().planned_books == ["MAT", "MRK", "LUK"]
 
 
-def test_unknown_planned_book_stops(request_fixture: RequestFixture):
-    request_fixture.config["planned_books"] = ["XYZ"]
+def test_unusual_completed_book_numbers_are_ignored(request_fixture: RequestFixture):
+    request_fixture.config["completed_books"] = [93, "200", 41]
     request_fixture.write()
     request = OnboardingRequest(request_fixture.folder, request_fixture.paths.experiments_dir)
-    with pytest.raises(OnboardingError, match="XYZ"):
-        request.sign_up()
+    assert request.sign_up().completed_books == ["MRK"]
+
+
+def test_unknown_planned_book_codes_are_ignored(request_fixture: RequestFixture):
+    request_fixture.config["planned_books"] = ["XYZ", "#!", "MAT"]
+    request_fixture.write()
+    request = OnboardingRequest(request_fixture.folder, request_fixture.paths.experiments_dir)
+    assert request.sign_up().planned_books == ["MAT"]
 
 
 def test_null_bt_project_means_no_back_translation(request_fixture: RequestFixture):
@@ -839,12 +845,11 @@ def test_gospel_exception_without_another_gospel_creates_no_experiment(complete_
     assert not chooser.choose("SRC", full(complete_counts, ["MRK"])).training
 
 
-def test_unknown_completed_book_error_names_completed_books(request_fixture: RequestFixture):
+def test_unknown_completed_book_is_reported(request_fixture: RequestFixture, capsys):
     request_fixture.config["completed_books"] = ["XYZ"]
     request_fixture.write()
-    request = OnboardingRequest(request_fixture.folder, request_fixture.paths.experiments_dir)
-    with pytest.raises(OnboardingError, match="in completed_books"):
-        request.sign_up()
+    OnboardingRequest(request_fixture.folder, request_fixture.paths.experiments_dir).sign_up()
+    assert "XYZ in completed_books is not an OT, NT or DC book" in capsys.readouterr().out
 
 
 def test_missing_source_extract_skips_only_that_experiment(request_fixture: RequestFixture):
@@ -884,14 +889,6 @@ def test_front_matter_book_is_ignored(request_fixture: RequestFixture):
     request_fixture.write()
     request = OnboardingRequest(request_fixture.folder, request_fixture.paths.experiments_dir)
     assert request.sign_up().completed_books == ["MAT"]
-
-
-def test_unrecognised_book_id_stops(request_fixture: RequestFixture):
-    request_fixture.config["completed_books"] = ["ZZZ"]
-    request_fixture.write()
-    request = OnboardingRequest(request_fixture.folder, request_fixture.paths.experiments_dir)
-    with pytest.raises(OnboardingError, match="'ZZZ' in completed_books"):
-        request.sign_up()
 
 
 def test_reused_copy_is_the_extract_counted(request_fixture: RequestFixture):
