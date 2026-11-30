@@ -288,27 +288,28 @@ class OnboardingProject:
             LOGGER.error(f"Error occurred while running alignments for project '{self.project_name}': {e}")
 
     def check_for_project_errors(self) -> None:
-        if self.local_project_path:
-            if not self.local_project_path.exists():
-                raise FileNotFoundError(f"The project folder '{self.local_project_path}' does not exist.")
-            settings_file = self.local_project_path / "Settings.xml"
-            if not settings_file.exists():
-                raise FileNotFoundError(
-                    f"The Settings.xml file was not found in the project folder '{self.local_project_path}'. Please ensure this is a valid Paratext project folder."
-                )
+        if not self.local_project_path:
+            raise ValueError("Local project path is not set. Cannot check for project errors.")
+        if not self.local_project_path.exists():
+            raise FileNotFoundError(f"The project folder '{self.local_project_path}' does not exist.")
+        settings_file = self.local_project_path / "Settings.xml"
+        if not settings_file.exists():
+            raise FileNotFoundError(
+                f"The Settings.xml file was not found in the project folder '{self.local_project_path}'. Please ensure this is a valid Paratext project folder."
+            )
 
-            settings = self.get_project_settings(self.local_project_path)
+        settings = self.get_project_settings(self.local_project_path)
 
-            if settings.translation_type != "Standard":
-                LOGGER.warning(f"{self.project_name} is a non-Standard project. Type is '{settings.translation_type}'.")
+        if settings.translation_type != "Standard":
+            LOGGER.warning(f"{self.project_name} is a non-Standard project. Type is '{settings.translation_type}'.")
 
-            book_part = re.sub(r"\d", "[0-9]", settings.file_name_form)
-            book_part = re.sub(r"([A-Z])", r"[A-Z]", book_part)
-            pattern = f"{settings.file_name_prefix}.*{book_part}.*{settings.file_name_suffix}"
-            if not any([re.match(pattern, file.name) for file in self.local_project_path.iterdir()]):
-                raise ValueError(
-                    f"{self.local_project_path} does not contain any files using the naming convention, '{pattern}', found in the Settings.xml file."
-                )
+        book_part = re.sub(r"\d", "[0-9]", settings.file_name_form)
+        book_part = re.sub(r"([A-Z])", r"[A-Z]", book_part)
+        pattern = f"{settings.file_name_prefix}.*{book_part}.*{settings.file_name_suffix}"
+        if not any([re.match(pattern, file.name) for file in self.local_project_path.iterdir()]):
+            raise ValueError(
+                f"{self.local_project_path} does not contain any files using the naming convention, '{pattern}', found in the Settings.xml file."
+            )
 
     def setup_local_project(self, project: str, copy_from: Path, datestamp: bool) -> None:
         if project.endswith(".zip") or project.endswith(".p8z"):
@@ -778,7 +779,10 @@ class OnboardingRequest:
             report_creator.create_report_csv()
 
             if experiments:
-                process_onboarding_experiments(str(self.output_folder), tag=clearml_tag, auto_confirm=True)
+                self.run_onboarding_experiments(clearml_tag)
+
+    def run_onboarding_experiments(self, clearml_tag: str) -> None:
+        process_onboarding_experiments(str(self.output_folder), tag=clearml_tag, auto_confirm=True)
 
     def align_main_project(self) -> None:
         iso_codes = set()
