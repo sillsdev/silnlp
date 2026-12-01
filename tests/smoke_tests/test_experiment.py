@@ -12,7 +12,7 @@ from tests.smoke_tests.mock_pretrained_model import (
     MockPreTrainedModelProviderFactory,
     ModelTrainingStats,
 )
-from tests.smoke_tests.smoke_test_utils import (
+from tests.utils.nmt_test_utils import (
     PIPELINE_OUTPUT_PATTERNS,
     TEST_MT_DIR,
     create_full_pipeline_experiment,

@@ -3,7 +3,7 @@ from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.local_llm_config import LocalLLMConfig
 from tests.smoke_tests.mock_causal_model import CausalModelTrainingStats, MockCausalLMProviderFactory
-from tests.smoke_tests.smoke_test_utils import (
+from tests.utils.nmt_test_utils import (
     PIPELINE_OUTPUT_PATTERNS,
     count_lines,
     create_full_pipeline_experiment,

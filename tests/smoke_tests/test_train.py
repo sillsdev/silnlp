@@ -6,7 +6,7 @@ import yaml
 from silnlp.common.utils import get_git_revision_hash
 from silnlp.nmt.config_utils import load_config
 from tests.smoke_tests.mock_pretrained_model import FixedTranslationPreTrainedModelProviderFactory, ModelTrainingStats
-from tests.smoke_tests.smoke_test_utils import (
+from tests.utils.nmt_test_utils import (
     TRAIN_OUTPUT_PATTERNS,
     count_lines,
     create_model_with_mock_pretrained_model,
