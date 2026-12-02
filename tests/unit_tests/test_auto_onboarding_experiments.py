@@ -7,7 +7,10 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import pandas as pd
 import pytest
 import yaml
-from auto_onboarding_experiments import (
+from machine.corpora import FileParatextProjectSettingsParser
+from machine.scripture import ALL_BOOK_IDS
+
+from silnlp.common.auto_onboarding_experiments import (
     AutoOnboarding,
     BackTranslationCheck,
     BookThresholds,
@@ -27,12 +30,17 @@ from auto_onboarding_experiments import (
     SourcePreferencesFile,
     Thresholds,
 )
-from machine.corpora import FileParatextProjectSettingsParser
-from machine.scripture import ALL_BOOK_IDS
-
+from silnlp.common.console_output import ConsoleOutput
 from silnlp.common.create_onboarding_experiments import NT_CANON, OT_CANON, Candidate, load_vref_books
 
 ASSETS_DIR = Path(__file__).parent.parent.parent / "silnlp" / "assets"
+
+
+@pytest.fixture(autouse=True)
+def console_output(capsys):
+    # The scripts' main() shows log messages on stdout; the tests check what a user would see.
+    ConsoleOutput(["silnlp.common.auto_onboarding", "silnlp.common.create_onboarding_experiments"]).attach()
+
 
 COMPLETE = {"GEN": 1533, "RUT": 85, "MAT": 1071, "MRK": 678, "LUK": 1151, "JHN": 879, "TOB": 244}
 ALL_BOOKS = list(COMPLETE)
@@ -60,6 +68,7 @@ class ChoosingConfirmer(Confirmer):
 
 class RecordingRunner(ExperimentRunner):
     def __init__(self):
+        super().__init__()
         self.runs: List[Tuple[str, bool]] = []
 
     def run(self, name: str, translate: bool) -> int:
