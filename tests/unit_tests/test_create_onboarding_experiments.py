@@ -10,6 +10,7 @@ import yaml
 from machine.scripture import book_id_to_number
 
 from silnlp.common import create_onboarding_experiments
+from silnlp.common.console_output import ConsoleOutput
 from silnlp.common.create_onboarding_experiments import (
     EXPERIMENT_ARGS,
     NT_CANON,
@@ -42,6 +43,14 @@ from silnlp.common.folder_naming import FolderNaming
 from silnlp.common.iso_info import NLLB_TAG_FROM_ISO
 
 ASSETS_DIR = Path(__file__).parent.parent.parent / "silnlp" / "assets"
+
+
+@pytest.fixture(autouse=True)
+def console_output(capsys):
+    # The scripts' main() shows log messages on stdout; the tests check what a user would see.
+    ConsoleOutput(["silnlp.common.auto_onboarding", "silnlp.common.create_onboarding_experiments"]).attach()
+
+
 SAMPLE_LOG_PATH = Path(__file__).parent.parent / "data" / "create_onboarding_experiments" / "onboarding.log"
 
 BOOKS = ["GEN", "EXO", "MAT", "MRK"]
