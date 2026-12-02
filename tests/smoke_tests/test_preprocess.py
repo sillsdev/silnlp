@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from silnlp.nmt.config_utils import load_config
-from tests.smoke_tests.smoke_test_utils import (
+from tests.utils.nmt_test_utils import (
     PREPROCESS_OUTPUT_PATTERNS,
     TEST_MT_DIR,
     delete_generated_paths,

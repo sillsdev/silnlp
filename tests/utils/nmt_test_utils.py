@@ -19,7 +19,7 @@ from silnlp.nmt.config import Config, NMTModel
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.seq2seq_config import PreTrainedModelProviderFactory, Seq2SeqConfig
 
-TEST_MT_DIR = Path(__file__).parent
+TEST_MT_DIR = Path(__file__).parents[1] / "smoke_tests"
 
 # What each step writes to an experiment directory, as glob patterns. Everything else in an
 # experiment directory is stored in the repository: the configs, the input files of the translate
