@@ -1,7 +1,6 @@
-import logging
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Set, Tuple
 
 from machine.scripture import ALL_BOOK_IDS, book_id_to_number, is_nt, is_ot
 
@@ -14,60 +13,63 @@ class PartialScriptureStems:
         book_ids = [book for book in ALL_BOOK_IDS if is_ot(book_id_to_number(book)) or is_nt(book_id_to_number(book))]
         self._book_id = re.compile(r"(?<![A-Za-z])(" + "|".join(book_ids) + r")(?![A-Za-z])")
 
-    def reason_to_exclude(self, stem: str) -> Optional[str]:
+    def is_partial(self, stem: str) -> bool:
         lower_stem = stem.lower()
-        for word in self._excluded_words:
-            if word in lower_stem:
-                return f"contains '{word}'"
-        book_id = self._book_id_after_project_name(stem)
-        if book_id:
-            return f"contains book code {book_id}"
-        return None
+        return any(word in lower_stem for word in self._excluded_words) or self._has_book_id_after_project_name(stem)
 
-    def _book_id_after_project_name(self, stem: str) -> Optional[str]:
+    def _has_book_id_after_project_name(self, stem: str) -> bool:
         project_part = stem.split("-", 1)[-1]
         # Ignore a code that starts the project name: some projects are named after a book, such as HEB or MAL.
-        return next((match.group(1) for match in self._book_id.finditer(project_part) if match.start() > 0), None)
+        return any(match.start() > 0 for match in self._book_id.finditer(project_part))
 
 
-class LatestDatedStems:
-    """Keeps only the newest of several extracts that differ only in their _YYYY_MM_DD date."""
+class DatedCopies:
+    """Finds extracts whose names hold a date, such as _2024_07_03, _2025-02-24, _20250708 or _9_1_2025."""
 
-    def __init__(self) -> None:
-        self._date = re.compile(r"_(\d{4}_\d{2}_\d{2})(?=$|[-_.])")
+    def __init__(self, keep_latest: bool) -> None:
+        self._keep_latest = keep_latest
+        self._date = re.compile(
+            r"(?<!\d)(?:"
+            r"(?P<year>(?:19|20)\d{2})[-_.](?P<month>\d{1,2})[-_.](?P<day>\d{1,2})"
+            r"|(?P<packed_year>20\d{2})(?P<packed_month>[01]\d)(?P<packed_day>[0-3]\d)"
+            r"|(?P<first>\d{1,2})_(?P<second>\d{1,2})_(?P<short_year>(?:20)?\d{2})"
+            r")(?!\d)"
+        )
 
-    def superseded(self, stems: List[str]) -> Dict[str, str]:
-        """Map each superseded stem to the newer stem that replaces it."""
-        newest: Dict[str, Tuple[str, str]] = {}
-        dated: List[Tuple[str, str, str]] = []
+    def to_exclude(self, stems: List[str]) -> Set[str]:
+        newest: Dict[str, Tuple[str, Tuple[int, int, int]]] = {}
+        dated: List[Tuple[str, str]] = []
         for stem in stems:
-            match = self._date.search(stem)
+            # Search after the ISO code so that a code such as "2024" never counts as part of a date.
+            iso_end = stem.find("-") + 1
+            match = self._date.search(stem, iso_end)
             if not match:
                 continue
             undated = stem[: match.start()] + stem[match.end() :]
-            date = match.group(1)
-            dated.append((stem, undated, date))
+            date = self._sortable(match)
+            dated.append((stem, undated))
             if undated not in newest or date > newest[undated][1]:
                 newest[undated] = (stem, date)
-        return {stem: newest[undated][0] for stem, undated, _ in dated if newest[undated][0] != stem}
+        if not self._keep_latest:
+            return {stem for stem, _ in dated}
+        return {stem for stem, undated in dated if newest[undated][0] != stem}
+
+    def _sortable(self, match: "re.Match[str]") -> Tuple[int, int, int]:
+        if match.group("year"):
+            return int(match.group("year")), int(match.group("month")), int(match.group("day"))
+        if match.group("packed_year"):
+            return int(match.group("packed_year")), int(match.group("packed_month")), int(match.group("packed_day"))
+        year = int(match.group("short_year"))
+        # The order of day and month is unknown in this form, so keep them as written.
+        return year + 2000 if year < 100 else year, int(match.group("first")), int(match.group("second"))
 
 
 class AlignmentSourceFilter:
-    def __init__(self, partial_stems: PartialScriptureStems, latest_stems: LatestDatedStems, logger: logging.Logger):
+    def __init__(self, partial_stems: PartialScriptureStems, dated_copies: DatedCopies):
         self._partial_stems = partial_stems
-        self._latest_stems = latest_stems
-        self._logger = logger
+        self._dated_copies = dated_copies
 
     def keep_useful(self, files: List[Path]) -> List[Path]:
-        kept = []
-        for file in sorted(files):
-            reason = self._partial_stems.reason_to_exclude(file.stem)
-            if reason:
-                self._logger.info(f"Excluding {file.stem}: {reason}")
-            else:
-                kept.append(file)
-
-        superseded = self._latest_stems.superseded([file.stem for file in kept])
-        for stem, newer_stem in sorted(superseded.items()):
-            self._logger.info(f"Excluding {stem}: superseded by {newer_stem}")
-        return [file for file in kept if file.stem not in superseded]
+        kept = [file for file in sorted(files) if not self._partial_stems.is_partial(file.stem)]
+        dated = self._dated_copies.to_exclude([file.stem for file in kept])
+        return [file for file in kept if file.stem not in dated]
