@@ -7,6 +7,7 @@ from typing import Dict, List, Set, Tuple
 
 import yaml
 
+from .alignment_source_filter import AlignmentSourceFilter, LatestDatedStems, PartialScriptureStems
 from .environment import SilNlpEnv
 from .iso_info import ALT_ISO, NLLB_ISO_SET
 
@@ -234,7 +235,8 @@ def main():
                 logger.info(f"\nFound {len(codes_to_find)} specified or related languages:\n{codes_to_find}")
 
         all_possible_codes = get_equivalent_isocodes(codes_to_find)
-        source_files.extend(get_files_by_iso(all_possible_codes, scripture_dir))
+        source_filter = AlignmentSourceFilter(PartialScriptureStems(), LatestDatedStems(), logger)
+        source_files.extend(source_filter.keep_useful(get_files_by_iso(all_possible_codes, scripture_dir)))
 
     if file_patterns:
         pattern_files = [scripture_dir / f"{pattern}.txt" for pattern in file_patterns]
