@@ -2,13 +2,17 @@ import argparse
 import json
 import logging
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
 import yaml
 
+from .alignment_source_filter import AlignmentSourceFilter, DatedCopies, PartialScriptureStems
 from .environment import SilNlpEnv
 from .iso_info import ALT_ISO, NLLB_ISO_SET
+from .verse_count_collector import ScriptureVerseCountCollector
+from .verse_coverage import TargetCoverageFilter
 
 IsoCode = str
 IsoCodeList = List[IsoCode]
@@ -187,6 +191,11 @@ def main():
     )
     parser.add_argument("--targets", nargs="+", help="List of target files in format <iso_code>-<project_name>")
     parser.add_argument(
+        "--include-projects",
+        action="store_true",
+        help="Include the latest copy of each project with a _YYYY_MM_DD date in its name, instead of none",
+    )
+    parser.add_argument(
         "--config-folder",
         type=str,
         help=f"Existing folder, or folder relative to the Experiments folder",
@@ -210,6 +219,7 @@ def main():
 
     iso_codes, file_patterns = split_input_list(args.inputs)
 
+    target_files = args.targets if args.targets else file_patterns
     source_files = []
     if iso_codes:
         language_family_file = environment.assets_dir / "languageFamilies.json"
@@ -234,7 +244,18 @@ def main():
                 logger.info(f"\nFound {len(codes_to_find)} specified or related languages:\n{codes_to_find}")
 
         all_possible_codes = get_equivalent_isocodes(codes_to_find)
-        source_files.extend(get_files_by_iso(all_possible_codes, scripture_dir))
+        source_filter = AlignmentSourceFilter(PartialScriptureStems(), DatedCopies(args.include_projects))
+        iso_files = get_files_by_iso(all_possible_codes, scripture_dir)
+        iso_files = source_filter.keep_useful([file for file in iso_files if file.stem not in target_files])
+        if target_files:
+            with tempfile.TemporaryDirectory() as temp_folder:
+                counts_folder = resolved_config_file.parent if resolved_config_file else Path(temp_folder)
+                coverage_filter = TargetCoverageFilter(
+                    ScriptureVerseCountCollector(scripture_dir, environment), counts_folder, logger
+                )
+                kept_stems = coverage_filter.keep_useful([file.stem for file in iso_files], target_files)
+            iso_files = [file for file in iso_files if file.stem in kept_stems]
+        source_files.extend(iso_files)
 
     if file_patterns:
         pattern_files = [scripture_dir / f"{pattern}.txt" for pattern in file_patterns]
@@ -248,7 +269,6 @@ def main():
         logger.error("\nCouldn't find any Scripture files.")
         return
 
-    target_files = args.targets if args.targets else file_patterns
     targets = sorted([target_file for target_file in set(target_files)])
     sources = [get_stem_name(f) for f in source_files if get_stem_name(f) not in target_files]
     sources = sorted([source for source in set(sources)])
@@ -261,13 +281,6 @@ def main():
     else:
         logger.info("\nAlignment configuration:")
         logger.info(yaml.dump(config, default_flow_style=False, sort_keys=False))
-
-    logger.info(f"\nSource files found: {len(sources)}")
-    for source in sources:
-        logger.info(f"    - {source}")
-    logger.info(f"\nTarget files: {len(targets)}")
-    for target in targets:
-        logger.info(f"    - {target}")
 
 
 if __name__ == "__main__":
