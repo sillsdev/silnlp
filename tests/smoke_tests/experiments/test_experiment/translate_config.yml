@@ -2,6 +2,6 @@ translate:
 - books: 3JN
   checkpoint: last
   src_project: BSB
-postprocess:
+options:
   - paragraph_behavior: place
     denormalize_quotation_marks: true

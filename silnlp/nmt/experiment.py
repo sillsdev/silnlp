@@ -1,12 +1,14 @@
 import argparse
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Set, Union
 
 import yaml
 
+from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
-from ..common.postprocessor import PostprocessConfig, PostprocessHandler
+from ..common.posteditor import OpenRouterClientFactory
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import Config, DryRunModel, NMTModel
@@ -37,6 +39,7 @@ class SILExperiment:
     clearml_tag: Optional[str] = None
     force_infer: bool = False
     test_all_checkpoints: bool = False
+    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
 
     def __post_init__(self):
         self.rev_hash = get_git_revision_hash()
@@ -94,10 +97,7 @@ class SILExperiment:
         if self.force_infer:
             self.model.discard_saved_inference()
 
-        postprocess_configs = translate_configs.get("postprocess", [])
-        postprocess_handler = PostprocessHandler(
-            [PostprocessConfig(pc, self.environment) for pc in postprocess_configs], environment=self.environment
-        )
+        draft_options = DraftOptions.from_translate_config(translate_configs, self.environment)
 
         quality_estimation = translate_configs.get("quality_estimation", False)
 
@@ -120,10 +120,8 @@ class SILExperiment:
                 commit=self.commit,
                 model=self.model,
                 environment=self.environment,
+                completion_client_factory=self.completion_client_factory,
             )
-
-            if not postprocess_configs:
-                postprocess_handler = PostprocessHandler([], environment=self.environment)
 
             if "tags" in translate_config and isinstance(translate_config["tags"], list):
                 translate_config["tags"] = ",".join(translate_config["tags"])
@@ -139,7 +137,7 @@ class SILExperiment:
                     self.produce_multiple_translations,
                     self.save_confidences,
                     linregress_path,
-                    postprocess_handler,
+                    draft_options,
                     translate_config.get("tags"),
                 )
             elif translate_config.get("src"):
@@ -151,7 +149,7 @@ class SILExperiment:
                     self.produce_multiple_translations,
                     self.save_confidences,
                     linregress_path,
-                    postprocess_handler,
+                    draft_options,
                     translate_config.get("tags"),
                 )
             else:
@@ -312,6 +310,7 @@ def main() -> None:
         score_by_book=args.score_by_book,
         force_infer=args.force_infer,
         test_all_checkpoints=args.test_all_checkpoints,
+        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
     )
 
     if args.train and not args.save_checkpoints:
