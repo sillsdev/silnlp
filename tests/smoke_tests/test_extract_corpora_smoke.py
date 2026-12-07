@@ -1,52 +1,48 @@
-import os
-import subprocess
-import sys
+import logging
 from pathlib import Path
 
-from tests.utils.extract_corpora_test_utils import ParatextProjectFixture
+from silnlp.common.environment import SilNlpEnv
+from silnlp.common.extract_corpora import extract_corpora
+
+SOURCE_PROJECT = Path("/root/M/TEST_DIRECTORY/ONBOARDING_TEST_DRAFT_SOURCE")
+EXPECTED_RESULTS = Path("/root/M/TEST_DIRECTORY/EXTRACT_TEST_RESULTS")
 
 
-def test_extract_corpora_cli_creates_scripture_corpus(tmp_path: Path):
-    parent_project = ParatextProjectFixture(tmp_path, "PARENT")
-    project = ParatextProjectFixture(tmp_path, "SMOKE")
-    parent_project.write_genesis()
-    project.write_genesis()
-    environment = os.environ.copy()
-    environment["SIL_NLP_DATA_PATH"] = str(tmp_path)
-    environment["SIL_NLP_MT_DIR"] = "MT"
-    environment.pop("SIL_NLP_MT_SCRIPTURE_DIR", None)
-    environment.pop("SIL_NLP_MT_TERMS_DIR", None)
-    versification_error_output = tmp_path / "versification_errors.txt"
+class ExtractCorporaSmokeEnvironment(SilNlpEnv):
+    def __init__(self, data_dir: Path, mt_dir: Path):
+        self._test_data_dir = data_dir
+        super().__init__(mt_dir=mt_dir)
 
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "silnlp.common.extract_corpora",
-            "SMOKE",
-            "--parent-project",
-            "PARENT",
-            "--versification-error-output-path",
-            str(versification_error_output),
-            "--markers",
-            "--lemmas",
-            "--project-vrefs",
-            "--surface-forms",
-        ],
-        check=True,
-        cwd=Path(__file__).parents[2],
-        env=environment,
-        capture_output=True,
-        text=True,
-    )
+    def _resolve_data_dir(self) -> Path:
+        return self._test_data_dir
 
-    corpus_path = tmp_path / "MT" / "scripture" / "en-SMOKE-m.txt"
-    project_vrefs_path = tmp_path / "MT" / "scripture" / "en-SMOKE-m.vref.txt"
-    corpus_lines = corpus_path.read_text(encoding="utf-8").splitlines()
-    expected_verse_count = len(
-        (Path(__file__).parents[2] / "silnlp" / "assets" / "vref.txt").read_text(encoding="utf-8").splitlines()
-    )
-    assert len(corpus_lines) == expected_verse_count
-    assert corpus_lines[0] == "In the beginning God created the heavens and the earth."
-    assert project_vrefs_path.is_file()
-    assert project_vrefs_path.read_text(encoding="utf-8").splitlines()[0] == "GEN 1:1"
+
+def test_extract_corpora_creates_expected_marked_corpus_and_project_verse_refs(tmp_path: Path, caplog) -> None:
+    environment = ExtractCorporaSmokeEnvironment(tmp_path, tmp_path / "MT")
+
+    with caplog.at_level(logging.INFO):
+        result = extract_corpora(
+            {str(SOURCE_PROJECT)},
+            include_markers=True,
+            extract_lemmas=True,
+            extract_project_vrefs=True,
+            environment=environment,
+        )
+
+    actual_corpus = result.corpus_filename
+    assert actual_corpus is not None
+    assert actual_corpus.read_text(encoding="utf-8") == (
+        EXPECTED_RESULTS / "en-ONBOARDING_TEST_DRAFT_SOURCE-m.txt"
+    ).read_text(encoding="utf-8")
+
+    actual_vrefs = environment.mt_scripture_dir / "en-ONBOARDING_TEST_DRAFT_SOURCE-m.vref.txt"
+    assert actual_vrefs.read_text(encoding="utf-8") == (
+        EXPECTED_RESULTS / "en-ONBOARDING_TEST_DRAFT_SOURCE-m.vref.txt"
+    ).read_text(encoding="utf-8")
+
+    actual_log_lines = [
+        f"{record.name} - {record.levelname} - {record.getMessage().replace(str(tmp_path), '/root/M')}"
+        for record in caplog.records
+    ]
+    expected_log_lines = (EXPECTED_RESULTS / "EXPECTED_EXTRACT_LOG.txt").read_text(encoding="utf-8").splitlines()
+    assert actual_log_lines == expected_log_lines
