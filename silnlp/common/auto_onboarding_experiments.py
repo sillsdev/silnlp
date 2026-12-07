@@ -109,8 +109,8 @@ class OnboardingRequest:
         bt_project = onboarding.get("bt_project")
         return SignUp(
             main_project=str(onboarding["main_project"]),
-            planned_books=self._scripture_books(onboarding["planned_books"], "planned_books", path),
-            completed_books=self._scripture_books(onboarding.get("completed_books") or [], "completed_books", path),
+            planned_books=self._scripture_books(onboarding["planned_books"], "planned_books"),
+            completed_books=self._scripture_books(onboarding.get("completed_books") or [], "completed_books"),
             draft_source=str(onboarding["draft_source"]),
             bt_project=str(bt_project) if bt_project else None,
         )
@@ -121,16 +121,13 @@ class OnboardingRequest:
                 return parse_corpus_stats(path, target=main_project)
         raise OnboardingError(f"No corpus-stats.csv in {self._folder} or its alignments folder.")
 
-    def _book_id(self, book: object, key: str, path: Path) -> str:
+    def _book_id(self, book: object) -> str:
         text = str(book).strip().upper()
-        book_id = book_number_to_id(int(text)) if text.isdigit() else text
-        if book_id_to_number(book_id) == 0:
-            raise OnboardingError(f"'{book}' in {key} of {path} is not a book.")
-        return book_id
+        return book_number_to_id(int(text), error_value=text) if text.isdigit() else text
 
-    def _scripture_books(self, books: Sequence[object], key: str, path: Path) -> List[str]:
-        book_ids = [self._book_id(book, key, path) for book in books]
-        # Front and back matter such as introductions and glossaries can't be drafted.
+    def _scripture_books(self, books: Sequence[object], key: str) -> List[str]:
+        book_ids = [self._book_id(book) for book in books]
+        # Only OT, NT and DC books can be drafted, so anything else is reported and dropped rather than stopping.
         for book_id in book_ids:
             if not is_canonical(book_id):
                 print(f"Warning: {book_id} in {key} is not an OT, NT or DC book; ignoring it.")

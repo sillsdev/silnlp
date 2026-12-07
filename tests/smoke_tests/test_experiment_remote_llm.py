@@ -6,7 +6,7 @@ from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.remote_llm_config import RemoteLLMConfig
 from tests.smoke_tests.mock_completion_client import CompletionStats, MockCompletionClientFactory
-from tests.smoke_tests.smoke_test_utils import (
+from tests.utils.nmt_test_utils import (
     PIPELINE_OUTPUT_PATTERNS,
     count_lines,
     create_full_pipeline_experiment,

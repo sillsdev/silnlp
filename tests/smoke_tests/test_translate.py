@@ -12,7 +12,7 @@ from tests.smoke_tests.mock_pretrained_model import (
     FixedTranslationPreTrainedModelProviderFactory,
     mock_sequence_log_prob,
 )
-from tests.smoke_tests.smoke_test_utils import (
+from tests.utils.nmt_test_utils import (
     TRANSLATE_OUTPUT_PATTERNS,
     create_model_with_mock_pretrained_model,
     delete_generated_paths,
