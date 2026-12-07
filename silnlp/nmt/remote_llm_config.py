@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import zip_longest
 from pathlib import Path
 from typing import (
@@ -60,6 +61,7 @@ from .llm_config import (
     PromptTemplateCollection,
 )
 from .llm_usage import RequestUsage, RunUsage
+from .openai_encodings import OpenAIEncodings, TiktokenChatCounter, TiktokenLoader
 from .openrouter_models import OpenRouterListing, OpenRouterListings, OpenRouterModelList
 from .prompt_caching import PromptCachingPolicy
 from .reasoning_estimate import LiteLLMReasoningEstimator
@@ -326,16 +328,26 @@ class LiteLLMCompletionClient(CompletionClient):
         settings: CompletionSettings,
         litellm_options: Optional[dict] = None,
         litellm: Any = None,
+        encodings: Optional[OpenAIEncodings] = None,
     ) -> None:
-        """`litellm` is the test injection seam; production leaves it to be imported."""
+        """`litellm` and `encodings` are the test injection seams; production leaves them to be imported."""
         self._model = model
         self._settings = settings
         self._litellm_options: Dict[str, Any] = dict(litellm_options or {})
         self._litellm = litellm if litellm is not None else LiteLLMLoader().load()
+        self._encodings = encodings
         self._caching_policy = PromptCachingPolicy.for_model(model)
+
+    @cached_property
+    def _openai_counter(self) -> Optional[TiktokenChatCounter]:
+        # Chosen on first count, so that a client that only sends requests never loads an encoding.
+        encodings = self._encodings if self._encodings is not None else OpenAIEncodings(TiktokenLoader().load())
+        return encodings.chat_counter_for(self._model)
 
     def count_tokens(self, text: str) -> Optional[int]:
         try:
+            if self._openai_counter is not None:
+                return self._openai_counter.count(text)
             return int(self._litellm.token_counter(model=self._model, text=text))
         except Exception:
             LOGGER.warning("Could not count tokens for '%s'.", self._model, exc_info=True)
@@ -343,6 +355,8 @@ class LiteLLMCompletionClient(CompletionClient):
 
     def count_message_tokens(self, messages: List[Dict[str, str]]) -> Optional[int]:
         try:
+            if self._openai_counter is not None:
+                return self._openai_counter.count_messages(messages)
             return int(self._litellm.token_counter(model=self._model, messages=messages))
         except Exception:
             LOGGER.warning("Could not count tokens for '%s'.", self._model, exc_info=True)
@@ -623,18 +637,26 @@ class CompletionClientFactory(ABC):
 
 
 class LiteLLMCompletionClientFactory(CompletionClientFactory):
-    def __init__(self, openrouter_models: Optional[OpenRouterModelList] = None, litellm: Any = None) -> None:
+    def __init__(
+        self,
+        openrouter_models: Optional[OpenRouterModelList] = None,
+        litellm: Any = None,
+        encodings: Optional[OpenAIEncodings] = None,
+    ) -> None:
         """Nothing is fetched from `openrouter_models` unless a run's requests have to be estimated."""
         self._openrouter_models = openrouter_models if openrouter_models is not None else OpenRouterModelList()
         self._litellm = litellm
+        self._encodings = encodings
 
     def create(self, config: "RemoteLLMConfig") -> CompletionClient:
         settings = config.create_completion_settings()
         options = config.get_litellm_options()
         if LiteLLMModelName(config.model).is_on_openrouter():
-            client: LiteLLMCompletionClient = OpenRouterCompletionClient(config.model, settings, options, self._litellm)
+            client: LiteLLMCompletionClient = OpenRouterCompletionClient(
+                config.model, settings, options, self._litellm, self._encodings
+            )
         else:
-            client = LiteLLMCompletionClient(config.model, settings, options, self._litellm)
+            client = LiteLLMCompletionClient(config.model, settings, options, self._litellm, self._encodings)
         return RetryingCompletionClient(client, RetryPolicy(settings.num_retries))
 
     def create_cost_estimator(self, config: "RemoteLLMConfig") -> RequestCostEstimator:

@@ -14,6 +14,7 @@ from silnlp.nmt.config import Language
 from silnlp.nmt.config_utils import is_local_llm_config, is_remote_llm_config, load_config
 from silnlp.nmt.example_retrieval import Example, LengthRatio, TargetLanguageProfile
 from silnlp.nmt.llm_usage import RequestUsage, RunUsage
+from silnlp.nmt.openai_encodings import OpenAIEncodings
 from silnlp.nmt.openrouter_models import OpenRouterModelList
 from silnlp.nmt.prompt_caching import (
     AnthropicPromptCachingPolicy,
@@ -55,7 +56,7 @@ from silnlp.nmt.remote_llm_config import (
     TranslationLabelRemover,
 )
 from silnlp.nmt.translate import DryRunTranslator, TranslationTask
-from silnlp.nmt.usage_estimate import LiteLLMPriceList, RequestCostEstimator, PriceList, RequestEstimate, UsageEstimator
+from silnlp.nmt.usage_estimate import LiteLLMPriceList, PriceList, RequestCostEstimator, RequestEstimate, UsageEstimator
 
 EN = Language("en", "English")
 ES = Language("es", "Spanish")
@@ -1964,9 +1965,11 @@ class FakeLiteLLMPrices:
         self._supports_reasoning = supports_reasoning
         self._prompt_tokens = prompt_tokens
         self.counted: List[List[Dict[str, str]]] = []
+        self.tokenizers: List[Optional[dict]] = []
 
-    def token_counter(self, model: str, messages: List[Dict[str, str]]) -> int:
+    def token_counter(self, model: str, messages: List[Dict[str, str]], custom_tokenizer: Optional[dict] = None) -> int:
         self.counted.append(messages)
+        self.tokenizers.append(custom_tokenizer)
         return self._prompt_tokens
 
     def get_model_info(self, model: str) -> dict:
@@ -2060,12 +2063,63 @@ def test_an_estimate_is_unpriced_for_a_model_litellm_has_no_price_for(tmp_path: 
     assert estimate.usage.describe().endswith("; cost unavailable (no pricing for this model)")
 
 
+class WordEncoding:
+    """A tiktoken encoding that makes a token of each word."""
+
+    def encode(self, text: str, disallowed_special: tuple = ()) -> List[str]:
+        return text.split()
+
+
+class FakeTiktoken:
+    """tiktoken's module interface, knowing no model, with one encoding for every name."""
+
+    def encoding_name_for_model(self, model_name: str) -> str:
+        raise KeyError(model_name)
+
+    def get_encoding(self, name: str) -> WordEncoding:
+        return WordEncoding()
+
+
+def _counting_client(model: str, fake: FakeLiteLLMPrices) -> LiteLLMCompletionClient:
+    return LiteLLMCompletionClient(
+        model, CompletionSettings(0.0, 16, 0, 10), litellm=fake, encodings=OpenAIEncodings(FakeTiktoken())
+    )
+
+
 def test_a_litellm_client_counts_the_tokens_of_the_whole_chat():
     fake = _priced_litellm()
-    client = LiteLLMCompletionClient("gpt-4o", CompletionSettings(0.0, 16, 0, 10), litellm=fake)
+    client = _counting_client("anthropic/claude-sonnet-5-5", fake)
 
     assert client.count_message_tokens(_prompt()) == 1000
     assert fake.counted == [_prompt()]
+
+
+def test_a_litellm_client_counts_an_openai_model_s_chat_itself():
+    fake = _priced_litellm()
+    messages = [{"role": "system", "content": "Translate into Spanish."}, {"role": "user", "content": "hello world"}]
+
+    tokens = _counting_client("openrouter/openai/gpt-6.1-sol", fake).count_message_tokens(messages)
+
+    # Five words, 3 framing tokens for each of the two messages, and 3 that prime the reply.
+    assert tokens == 5 + 2 * 3 + 3
+    assert fake.counted == []
+
+
+def test_a_litellm_client_counts_an_openai_model_s_text_itself():
+    assert _counting_client("gpt-6.1-sol", _priced_litellm()).count_tokens("in the beginning") == 3
+
+
+@pytest.mark.slow
+def test_sol_is_counted_with_o200k_base():
+    litellm = pytest.importorskip("litellm")
+    tiktoken = pytest.importorskip("tiktoken")
+    # Ethiopic script, which cl100k_base splits into about a third more tokens than o200k_base.
+    text = "በመጀመሪያ ቃል ነበረ፤ ቃልም ከእግዚአብሔር ጋር ነበረ፤ ቃልም እግዚአብሔር ነበረ። " * 10
+    client = LiteLLMCompletionClient(
+        "openrouter/openai/gpt-6.1-sol", CompletionSettings(0.0, 16, 0, 10), litellm=litellm
+    )
+
+    assert client.count_tokens(text) == len(tiktoken.get_encoding("o200k_base").encode(text))
 
 
 def test_looking_up_a_chatgpt_subscription_model_would_sign_in():
@@ -2315,7 +2369,7 @@ def test_there_is_no_reasoning_to_leave_out_for_a_model_that_neither_supports_no
 class UncountingLiteLLM:
     """LiteLLM failing to count a model's tokens."""
 
-    def token_counter(self, model: str, messages: List[Dict[str, str]]) -> int:
+    def token_counter(self, model: str, messages: List[Dict[str, str]], custom_tokenizer: Optional[dict] = None) -> int:
         raise ValueError("no tokenizer")
 
 
