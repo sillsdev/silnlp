@@ -23,6 +23,7 @@ import yaml
 from machine.corpora import FileParatextProjectSettingsParser
 from machine.scripture import ALL_BOOK_IDS, book_id_to_number, book_number_to_id, is_canonical, is_nt
 
+from .console_output import ConsoleOutput
 from .create_onboarding_experiments import (
     EXPERIMENT_ARGS,
     Candidate,
@@ -199,12 +200,12 @@ class BackTranslationCheck:
         bt = next((c for c in candidates if c.name == sign_up.bt_project), None)
         if bt is None:
             LOGGER.warning(
-                f"Back translation '{sign_up.bt_project}' is not in corpus-stats.csv; continuing without it."
+                f"back translation '{sign_up.bt_project}' is not in corpus-stats.csv; continuing without it."
             )
             return None
         LOGGER.info(f"Back translation {SourceSummary(bt).describe()}")
         if not self._thresholds.passes(bt):
-            LOGGER.warning(f"Back translation {bt.name} needs {self._thresholds.describe()}; continuing without it.")
+            LOGGER.warning(f"back translation {bt.name} needs {self._thresholds.describe()}; continuing without it.")
             return None
         return bt
 
@@ -262,7 +263,7 @@ class ExperimentChooser:
             best = self._best(pool, first)
         else:
             LOGGER.warning(
-                f"Draft_source '{sign_up.draft_source}' is not a candidate (it needs"
+                f"draft_source '{sign_up.draft_source}' is not a candidate (it needs"
                 f" {self._thresholds.describe()}); using the two best-aligned sources instead."
             )
             best = self._best(pool, None)
@@ -282,7 +283,7 @@ class ExperimentChooser:
 
     def _later_edition_of_draft_source(self, draft_source: Candidate, passing: Sequence[Candidate]) -> Candidate:
         if self._preferences.is_avoided(draft_source.name):
-            LOGGER.warning(f"Draft_source {draft_source.name} is normally avoided; keeping it as the team's choice.")
+            LOGGER.warning(f"draft_source {draft_source.name} is normally avoided; keeping it as the team's choice.")
         for name in self._preferences.later_editions(draft_source.name):
             later = next((c for c in passing if c.name == name and c.alignment > draft_source.alignment), None)
             if later is not None:
@@ -390,7 +391,7 @@ class ParatextBooks:
         try:
             settings = FileParatextProjectSettingsParser(project_dir).parse()
         except Exception as e:
-            LOGGER.warning(f"The settings of project '{project}' could not be read ({e}).")
+            LOGGER.warning(f"the settings of project '{project}' could not be read ({e}).")
             return frozenset()
         return frozenset(book for book in ALL_BOOK_IDS if (project_dir / settings.get_book_file_name(book)).is_file())
 
@@ -430,7 +431,7 @@ class ExperimentBooks:
         self._planned = [book for book in self._ordered if book in planned]
         ignored = [book for book in sign_up.planned_books if book not in self._ordered]
         if ignored:
-            LOGGER.warning(f"Planned book(s) {';'.join(ignored)} can't be drafted for this target; ignoring them.")
+            LOGGER.warning(f"planned book(s) {';'.join(ignored)} can't be drafted for this target; ignoring them.")
         self._declared = set(sign_up.completed_books) - set(sign_up.planned_books)
         self._complete_counts = complete_counts
         self._paratext = paratext
@@ -586,7 +587,7 @@ class TargetExtractCopy:
             if copy.is_file():
                 renamed = self._backup(new_stem)
                 copy.rename(renamed)
-                LOGGER.warning(f"Renamed the outdated copy {copy} to {renamed}.")
+                LOGGER.warning(f"renamed the outdated copy {copy} to {renamed}.")
             shutil.copyfile(original, copy)
             LOGGER.info(f"Copied {original} to {copy}.")
         if self._terms_dir.is_dir():
@@ -819,7 +820,7 @@ def process_onboarding_experiments(request_folder: str, tag: str = "", auto_conf
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
+    ConsoleOutput([LOGGER.name, __package__ + ".create_onboarding_experiments"]).attach()
     parser = argparse.ArgumentParser(description="Create experiments for an onboarding request automatically.")
     parser.add_argument("folder", help="Request folder relative to MT/experiments; '_Request' is added if needed")
     args = parser.parse_args()

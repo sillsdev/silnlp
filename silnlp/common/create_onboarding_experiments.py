@@ -28,6 +28,7 @@ import yaml
 from machine.corpora import FileParatextProjectSettingsParser
 from machine.scripture import ALL_BOOK_IDS, book_id_to_number, book_number_to_id, get_chapters, is_nt, is_ot
 
+from .console_output import ConsoleOutput
 from .environment import SilNlpEnv
 from .folder_naming import FolderNaming
 from .iso_info import ALT_ISO, NLLB_TAG_FROM_ISO
@@ -1226,7 +1227,7 @@ def run(
             )
             if flipped:
                 LOGGER.warning(
-                    "The target was overridden with --target; make sure"
+                    "the target was overridden with --target; make sure"
                     f" {main.stem} really is the intended target project."
                 )
             elif to_iso3(main.iso) in NLLB_TAG_FROM_ISO:
@@ -1280,7 +1281,7 @@ def run(
                 problem = check_translate_source(projects_dir, project, translate_book_ids)
                 if problem is not None:
                     LOGGER.warning(
-                        f"Cannot translate {';'.join(translate_book_ids)} from '{project}': {problem}."
+                        f"cannot translate {';'.join(translate_book_ids)} from '{project}': {problem}."
                         " Including it anyway: it was explicitly requested with --translate-scripture."
                     )
 
@@ -1306,7 +1307,7 @@ def run(
             continue
         if removed and tuple(removed) not in warned_removals:
             warned_removals.add(tuple(removed))
-            LOGGER.warning(f"Excluded the books being translated from corpus_books: {';'.join(removed)}")
+            LOGGER.warning(f"excluded the books being translated from corpus_books: {';'.join(removed)}")
         if not corpus_books:
             LOGGER.info(f"Skipped {label}: no training books remain in '{training_books}' after the exclusions.")
             continue
@@ -1319,7 +1320,7 @@ def run(
             if overlap:
                 shown = ";".join(overlap[:10]) + (f" (+{len(overlap) - 10} more)" if len(overlap) > 10 else "")
                 LOGGER.warning(
-                    f"The training books '{corpus_books}' and translate books '{translate_books}'"
+                    f"the training books '{corpus_books}' and translate books '{translate_books}'"
                     f" overlap in {shown}; the model would train on text it is meant to translate."
                 )
         # Warn (once per source) when a source is missing a quarter or more of the verses the
@@ -1392,7 +1393,7 @@ def run(
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
+    ConsoleOutput([LOGGER.name]).attach()
     parser = argparse.ArgumentParser(description="Create experiment folders from an onboarding request.")
     parser.add_argument(
         "request",
