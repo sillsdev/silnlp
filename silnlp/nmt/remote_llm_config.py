@@ -341,22 +341,36 @@ class LiteLLMCompletionClient(CompletionClient):
     @cached_property
     def _openai_counter(self) -> Optional[TiktokenChatCounter]:
         # Chosen on first count, so that a client that only sends requests never loads an encoding.
-        encodings = self._encodings if self._encodings is not None else OpenAIEncodings(TiktokenLoader().load())
-        return encodings.chat_counter_for(self._model)
+        try:
+            encodings = (
+                self._encodings
+                if self._encodings is not None
+                else OpenAIEncodings(TiktokenLoader(LiteLLMLoader()).load())
+            )
+            return encodings.chat_counter_for(self._model)
+        except Exception:
+            LOGGER.warning(
+                "Could not load the tiktoken encoding for '%s', so LiteLLM counts its tokens.",
+                self._model,
+                exc_info=True,
+            )
+            return None
 
     def count_tokens(self, text: str) -> Optional[int]:
+        counter = self._openai_counter
         try:
-            if self._openai_counter is not None:
-                return self._openai_counter.count(text)
+            if counter is not None:
+                return counter.count(text)
             return int(self._litellm.token_counter(model=self._model, text=text))
         except Exception:
             LOGGER.warning("Could not count tokens for '%s'.", self._model, exc_info=True)
             return None
 
     def count_message_tokens(self, messages: List[Dict[str, str]]) -> Optional[int]:
+        counter = self._openai_counter
         try:
-            if self._openai_counter is not None:
-                return self._openai_counter.count_messages(messages)
+            if counter is not None:
+                return counter.count_messages(messages)
             return int(self._litellm.token_counter(model=self._model, messages=messages))
         except Exception:
             LOGGER.warning("Could not count tokens for '%s'.", self._model, exc_info=True)

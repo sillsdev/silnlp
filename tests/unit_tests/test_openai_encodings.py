@@ -57,8 +57,26 @@ def test_a_model_whose_name_only_contains_gpt_is_left_to_litellm():
     assert OpenAIEncodings(FakeTiktoken()).chat_counter_for("huggingface/my-gpt-model") is None
 
 
-def test_a_chat_is_counted_with_three_framing_tokens_per_message_and_three_for_the_reply():
+def test_another_maker_s_gpt_model_is_left_to_litellm():
+    assert OpenAIEncodings(FakeTiktoken()).chat_counter_for("together_ai/EleutherAI/gpt-neox-20b") is None
+
+
+def test_an_openrouter_variant_is_counted_like_its_model():
+    assert _loaded_for("openrouter/openai/gpt-3.5-turbo:free", {"gpt-3.5-turbo": "cl100k_base"}) == ["cl100k_base"]
+
+
+def test_an_azure_model_is_counted_with_o200k_base():
+    assert _loaded_for("azure/gpt-6.1-sol") == ["o200k_base"]
+
+
+def test_a_chat_is_counted_with_its_roles_three_framing_tokens_per_message_and_three_for_the_reply():
     counter = TiktokenChatCounter(CharacterEncoding())
     messages = [{"role": "system", "content": "abc"}, {"role": "user", "content": "de"}]
 
-    assert counter.count_messages(messages) == 5 + 2 * 3 + 3
+    assert counter.count_messages(messages) == len("system" "abc" "user" "de") + 2 * 3 + 3
+
+
+def test_a_message_without_content_is_counted_by_its_role():
+    counter = TiktokenChatCounter(CharacterEncoding())
+
+    assert counter.count_messages([{"role": "user", "content": None}]) == len("user") + 3 + 3

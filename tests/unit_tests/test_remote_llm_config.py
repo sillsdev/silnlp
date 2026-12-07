@@ -1965,11 +1965,9 @@ class FakeLiteLLMPrices:
         self._supports_reasoning = supports_reasoning
         self._prompt_tokens = prompt_tokens
         self.counted: List[List[Dict[str, str]]] = []
-        self.tokenizers: List[Optional[dict]] = []
 
-    def token_counter(self, model: str, messages: List[Dict[str, str]], custom_tokenizer: Optional[dict] = None) -> int:
+    def token_counter(self, model: str, messages: List[Dict[str, str]]) -> int:
         self.counted.append(messages)
-        self.tokenizers.append(custom_tokenizer)
         return self._prompt_tokens
 
     def get_model_info(self, model: str) -> dict:
@@ -2100,9 +2098,23 @@ def test_a_litellm_client_counts_an_openai_model_s_chat_itself():
 
     tokens = _counting_client("openrouter/openai/gpt-6.1-sol", fake).count_message_tokens(messages)
 
-    # Five words, 3 framing tokens for each of the two messages, and 3 that prime the reply.
-    assert tokens == 5 + 2 * 3 + 3
+    # Five words and two roles, 3 framing tokens for each of the two messages, and 3 that prime the reply.
+    assert tokens == 5 + 2 + 2 * 3 + 3
     assert fake.counted == []
+
+
+class UnloadableTiktoken(FakeTiktoken):
+    def get_encoding(self, name: str) -> WordEncoding:
+        raise OSError("no cached encoding and no network")
+
+
+def test_a_litellm_client_falls_back_to_litellm_when_the_encoding_cannot_be_loaded():
+    fake = _priced_litellm()
+    client = LiteLLMCompletionClient(
+        "gpt-6.1-sol", CompletionSettings(0.0, 16, 0, 10), litellm=fake, encodings=OpenAIEncodings(UnloadableTiktoken())
+    )
+
+    assert client.count_message_tokens(_prompt()) == 1000
 
 
 def test_a_litellm_client_counts_an_openai_model_s_text_itself():
@@ -2369,7 +2381,7 @@ def test_there_is_no_reasoning_to_leave_out_for_a_model_that_neither_supports_no
 class UncountingLiteLLM:
     """LiteLLM failing to count a model's tokens."""
 
-    def token_counter(self, model: str, messages: List[Dict[str, str]], custom_tokenizer: Optional[dict] = None) -> int:
+    def token_counter(self, model: str, messages: List[Dict[str, str]]) -> int:
         raise ValueError("no tokenizer")
 
 
