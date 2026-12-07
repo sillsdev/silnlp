@@ -11,8 +11,7 @@ import yaml
 from .alignment_source_filter import AlignmentSourceFilter, DatedCopies, PartialScriptureStems
 from .environment import SilNlpEnv
 from .iso_info import ALT_ISO, NLLB_ISO_SET
-from .verse_count_collector import ScriptureVerseCountCollector
-from .verse_coverage import TargetCoverageFilter
+from .verse_coverage import TargetCoverageFilter, VerseCountCollector
 
 IsoCode = str
 IsoCodeList = List[IsoCode]
@@ -251,7 +250,7 @@ def main():
             with tempfile.TemporaryDirectory() as temp_folder:
                 counts_folder = resolved_config_file.parent if resolved_config_file else Path(temp_folder)
                 coverage_filter = TargetCoverageFilter(
-                    ScriptureVerseCountCollector(scripture_dir, environment), counts_folder, logger
+                    VerseCountCollector(scripture_dir, environment), counts_folder, logger
                 )
                 kept_stems = coverage_filter.keep_useful([file.stem for file in iso_files], target_files)
             iso_files = [file for file in iso_files if file.stem in kept_stems]

@@ -3,13 +3,23 @@ from pathlib import Path
 from typing import FrozenSet, List, Set
 
 import pandas as pd
+from environment import SilNlpEnv
 from machine.scripture import ALL_BOOK_IDS, book_id_to_number, is_nt, is_ot
+
+from .collect_verse_counts import collect_verse_counts
 
 
 class VerseCountCollector:
+    def __init__(self, scripture_dir: Path, environment: SilNlpEnv) -> None:
+        self._scripture_dir = scripture_dir
+        self._environment = environment
+
     def collect(self, stems: List[str], output_folder: Path) -> Path:
-        """Return a verse_counts.csv holding the 'complete' row and one row for each stem that has counts."""
-        raise NotImplementedError
+        # collect_verse_counts counts only the files missing from the shared verse_counts.csv.
+        collect_verse_counts(
+            self._scripture_dir, output_folder, ";".join(f"{stem}.txt" for stem in stems), environment=self._environment
+        )
+        return output_folder / "verse_counts.csv"
 
 
 class VerseCounts:
