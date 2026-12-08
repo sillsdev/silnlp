@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from itertools import zip_longest
 from pathlib import Path
@@ -25,6 +26,7 @@ from typing import (
     Iterable,
     Iterator,
     List,
+    Mapping,
     Optional,
     Sequence,
     Set,
@@ -387,42 +389,42 @@ class OpenRouterCompletionClient(LiteLLMCompletionClient):
         return {"session_id": hashlib.sha256(system_message.encode("utf-8")).hexdigest()}
 
 
-class RequestedDelay:
-    def __init__(self, error: Exception) -> None:
-        # LiteLLM keeps the provider's headers here; on OpenRouter errors `error.response` has lost them.
-        headers = getattr(error, "litellm_response_headers", None) or {}
-        self._seconds = self._parse({name.lower(): value for name, value in headers.items()})
+class RequestedRetryDelay:
+    def __init__(self, headers: Mapping[str, str]) -> None:
+        lowercase_headers: Dict[str, str] = {name.lower(): value for name, value in headers.items()}
+        self._seconds: Optional[float] = self._parse_seconds(lowercase_headers)
 
-    def is_stated(self) -> bool:
+    def is_present(self) -> bool:
         return self._seconds is not None
 
-    def exceeds(self, seconds: float) -> bool:
+    def is_longer_than(self, seconds: float) -> bool:
         return self._seconds is not None and self._seconds > seconds
 
-    def at_least(self, seconds: float) -> float:
-        return seconds if self._seconds is None else max(seconds, self._seconds)
+    def choose_longer_wait(self, backoff_seconds: float) -> float:
+        return backoff_seconds if self._seconds is None else max(backoff_seconds, self._seconds)
 
-    def _parse(self, headers: Dict[str, str]) -> Optional[float]:
-        milliseconds = self._number_in(headers.get("retry-after-ms"))
+    def _parse_seconds(self, headers: Dict[str, str]) -> Optional[float]:
+        milliseconds: Optional[float] = self._parse_non_negative_number(headers.get("retry-after-ms"))
         if milliseconds is not None:
             return milliseconds / 1000
-        retry_after = headers.get("retry-after")
+        retry_after: Optional[str] = headers.get("retry-after")
         if retry_after is None:
             return None
-        seconds = self._number_in(retry_after)
-        return seconds if seconds is not None else self._seconds_until(retry_after)
+        seconds: Optional[float] = self._parse_non_negative_number(retry_after)
+        return seconds if seconds is not None else self._calculate_seconds_until(retry_after)
 
-    def _number_in(self, value: Optional[str]) -> Optional[float]:
-        if value is None:
+    def _parse_non_negative_number(self, text: Optional[str]) -> Optional[float]:
+        if text is None:
             return None
         try:
-            return max(float(value), 0.0)
+            number: float = float(text)
         except ValueError:
             return None
+        return number if number >= 0 else None
 
-    def _seconds_until(self, http_date: str) -> Optional[float]:
+    def _calculate_seconds_until(self, http_date: str) -> Optional[float]:
         try:
-            retry_time = parsedate_to_datetime(http_date)
+            retry_time: datetime = parsedate_to_datetime(http_date)
         except (TypeError, ValueError):
             return None
         return max(retry_time.timestamp() - time.time(), 0.0)
@@ -435,7 +437,7 @@ class RetryPolicy:
     # Not "quota" or "billing": Gemini words its per-minute rate limits with both.
     _BILLING_PHRASES = ("credit", "insufficient_quota", "spend", "key limit")
     # A provider asking for longer is reporting a daily cap or an outage, which isn't worth holding a run for.
-    _LONGEST_REQUESTED_DELAY_SECONDS = 300
+    _LONGEST_REQUESTED_RETRY_DELAY_SECONDS = 300
 
     def __init__(
         self, max_retries: int, delay_seconds: float = 5.0, sleep: Callable[[float], None] = time.sleep
@@ -448,17 +450,18 @@ class RetryPolicy:
         return retry_number <= self._max_retries
 
     def is_retryable(self, error: Exception) -> bool:
-        requested_delay = RequestedDelay(error)
-        if requested_delay.exceeds(self._LONGEST_REQUESTED_DELAY_SECONDS):
+        requested_retry_delay = self._read_requested_retry_delay(error)
+        if requested_retry_delay.is_longer_than(self._LONGEST_REQUESTED_RETRY_DELAY_SECONDS):
             LOGGER.warning(
                 "The provider asked for a wait of over %d seconds before retrying; giving up.",
-                self._LONGEST_REQUESTED_DELAY_SECONDS,
+                self._LONGEST_REQUESTED_RETRY_DELAY_SECONDS,
             )
             return False
         status = getattr(error, "status_code", None)
-        # The 402 that says when to retry is OpenRouter's in-flight spending budget, which clears as requests settle.
+        # A 402 usually means the account is out of credit, which waiting won't fix. OpenRouter also sends one when
+        # running requests have reserved too much of the balance; only that 402 has Retry-After, and it soon clears.
         if status == 402:
-            return requested_delay.is_stated()
+            return requested_retry_delay.is_present()
         # Some providers report exhausted credit as a rate limit, and waiting never clears it.
         if any(phrase in str(error).lower() for phrase in self._BILLING_PHRASES):
             return False
@@ -467,8 +470,15 @@ class RetryPolicy:
         return True
 
     def wait_before_retry(self, retry_number: int, error: Optional[Exception] = None) -> None:
-        backoff = min(self._delay_seconds * retry_number, 8 * self._delay_seconds)
-        self._sleep(backoff if error is None else RequestedDelay(error).at_least(backoff))
+        backoff_seconds = min(self._delay_seconds * retry_number, 8 * self._delay_seconds)
+        if error is None:
+            self._sleep(backoff_seconds)
+        else:
+            self._sleep(self._read_requested_retry_delay(error).choose_longer_wait(backoff_seconds))
+
+    def _read_requested_retry_delay(self, error: Exception) -> RequestedRetryDelay:
+        # LiteLLM keeps the provider's headers here; on OpenRouter errors `error.response` has lost them.
+        return RequestedRetryDelay(getattr(error, "litellm_response_headers", None) or {})
 
 
 class RetryingCompletionClient(CompletionClient):

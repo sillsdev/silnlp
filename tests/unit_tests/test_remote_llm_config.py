@@ -1489,26 +1489,20 @@ def test_an_empty_reply_is_retried_after_the_backoff():
 
 
 def test_a_rate_limit_is_retried_after_the_wait_the_provider_asks_for():
-    client, _, waits = retrying_with_recorded_waits(
-        [HttpError(429, headers={"retry-after": "17"}), Completion("hola")]
-    )
+    client, _, waits = retrying_with_recorded_waits([HttpError(429, headers={"retry-after": "17"}), Completion("hola")])
 
     assert client.complete([]).text == "hola"
     assert waits == [17]
 
 
 def test_an_unavailable_service_is_retried_after_the_wait_the_provider_asks_for():
-    client, _, waits = retrying_with_recorded_waits(
-        [HttpError(503, headers={"retry-after": "11"}), Completion("hola")]
-    )
+    client, _, waits = retrying_with_recorded_waits([HttpError(503, headers={"retry-after": "11"}), Completion("hola")])
     client.complete([])
     assert waits == [11]
 
 
 def test_the_retry_after_header_is_found_whatever_its_capitalisation():
-    client, _, waits = retrying_with_recorded_waits(
-        [HttpError(429, headers={"Retry-After": "17"}), Completion("hola")]
-    )
+    client, _, waits = retrying_with_recorded_waits([HttpError(429, headers={"Retry-After": "17"}), Completion("hola")])
     client.complete([])
     assert waits == [17]
 
@@ -1550,6 +1544,12 @@ def test_an_unreadable_retry_after_header_waits_for_the_backoff():
     client, _, waits = retrying_with_recorded_waits(
         [HttpError(429, headers={"retry-after": "soon"}), Completion("hola")]
     )
+    client.complete([])
+    assert waits == [1]
+
+
+def test_a_negative_retry_after_header_waits_for_the_backoff():
+    client, _, waits = retrying_with_recorded_waits([HttpError(429, headers={"retry-after": "-5"}), Completion("hola")])
     client.complete([])
     assert waits == [1]
 
