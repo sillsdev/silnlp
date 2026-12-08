@@ -1,6 +1,8 @@
 import json
 import math
 import re
+import time
+from email.utils import formatdate
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 from unittest.mock import Mock
@@ -1306,9 +1308,13 @@ def test_a_single_segment_request_does_not_use_the_batch_wording(tmp_path: Path)
 
 
 class HttpError(Exception):
-    def __init__(self, status_code: int, message: str = "request failed") -> None:
+    def __init__(
+        self, status_code: int, message: str = "request failed", headers: Optional[Dict[str, str]] = None
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        # LiteLLM attaches the provider's response headers to its errors under this name.
+        self.litellm_response_headers = headers
 
 
 class SequenceClient(CompletionClient):
@@ -1330,6 +1336,14 @@ class SequenceClient(CompletionClient):
 def retrying(outcomes: List[object], max_retries: int = 2) -> Tuple[RetryingCompletionClient, SequenceClient]:
     inner = SequenceClient(outcomes)
     return RetryingCompletionClient(inner, RetryPolicy(max_retries, delay_seconds=0)), inner
+
+
+def retrying_with_recorded_waits(
+    outcomes: List[object],
+) -> Tuple[RetryingCompletionClient, SequenceClient, List[float]]:
+    inner = SequenceClient(outcomes)
+    waits: List[float] = []
+    return RetryingCompletionClient(inner, RetryPolicy(2, delay_seconds=1, sleep=waits.append)), inner, waits
 
 
 def test_an_empty_reply_is_retried():
@@ -1460,6 +1474,125 @@ def test_a_persistent_failure_is_raised_once_the_retries_run_out():
     with pytest.raises(HttpError):
         client.complete([])
     assert inner.calls == 3
+
+
+def test_retries_back_off_longer_each_time():
+    client, _, waits = retrying_with_recorded_waits([HttpError(503), HttpError(503), Completion("hola")])
+    client.complete([])
+    assert waits == [1, 2]
+
+
+def test_an_empty_reply_is_retried_after_the_backoff():
+    client, _, waits = retrying_with_recorded_waits([Completion(""), Completion("hola")])
+    client.complete([])
+    assert waits == [1]
+
+
+def test_a_rate_limit_is_retried_after_the_wait_the_provider_asks_for():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": "17"}), Completion("hola")]
+    )
+
+    assert client.complete([]).text == "hola"
+    assert waits == [17]
+
+
+def test_an_unavailable_service_is_retried_after_the_wait_the_provider_asks_for():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(503, headers={"retry-after": "11"}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [11]
+
+
+def test_the_retry_after_header_is_found_whatever_its_capitalisation():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"Retry-After": "17"}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [17]
+
+
+def test_a_requested_wait_shorter_than_the_backoff_waits_for_the_backoff():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": "0.25"}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [1]
+
+
+def test_a_requested_wait_in_milliseconds_takes_precedence_over_one_in_seconds():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after-ms": "17250", "retry-after": "18"}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [17.25]
+
+
+def test_a_retry_after_date_is_waited_for():
+    retry_date = formatdate(time.time() + 30, usegmt=True)
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": retry_date}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [pytest.approx(30, abs=2)]
+
+
+def test_a_retry_after_date_in_the_past_waits_for_the_backoff():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [1]
+
+
+def test_an_unreadable_retry_after_header_waits_for_the_backoff():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": "soon"}), Completion("hola")]
+    )
+    client.complete([])
+    assert waits == [1]
+
+
+def test_a_request_to_wait_more_than_five_minutes_is_not_retried():
+    client, inner, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": "301"}), Completion("hola")]
+    )
+
+    with pytest.raises(HttpError):
+        client.complete([])
+    assert inner.calls == 1
+    assert waits == []
+
+
+def test_a_request_to_wait_exactly_five_minutes_is_retried():
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(429, headers={"retry-after": "300"}), Completion("hola")]
+    )
+
+    assert client.complete([]).text == "hola"
+    assert waits == [300]
+
+
+def test_an_openrouter_in_flight_budget_error_is_retried_after_the_requested_wait():
+    message = (
+        "This request would exceed your available credits given your current in-flight requests. "
+        "Retry after in-flight requests settle, or add credits."
+    )
+    client, _, waits = retrying_with_recorded_waits(
+        [HttpError(402, message, headers={"retry-after": "7"}), Completion("hola")]
+    )
+
+    assert client.complete([]).text == "hola"
+    assert waits == [7]
+
+
+def test_a_payment_error_that_does_not_say_when_to_retry_is_not_retried():
+    client, inner, _ = retrying_with_recorded_waits([HttpError(402, "Insufficient credits"), Completion("hola")])
+
+    with pytest.raises(HttpError):
+        client.complete([])
+    assert inner.calls == 1
 
 
 def test_the_retrying_client_reports_what_the_wrapped_client_supports():

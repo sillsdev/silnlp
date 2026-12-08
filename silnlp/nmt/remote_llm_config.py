@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from email.utils import parsedate_to_datetime
 from itertools import zip_longest
 from pathlib import Path
 from typing import (
@@ -386,31 +387,88 @@ class OpenRouterCompletionClient(LiteLLMCompletionClient):
         return {"session_id": hashlib.sha256(system_message.encode("utf-8")).hexdigest()}
 
 
+class RequestedDelay:
+    def __init__(self, error: Exception) -> None:
+        # LiteLLM keeps the provider's headers here; on OpenRouter errors `error.response` has lost them.
+        headers = getattr(error, "litellm_response_headers", None) or {}
+        self._seconds = self._parse({name.lower(): value for name, value in headers.items()})
+
+    def is_stated(self) -> bool:
+        return self._seconds is not None
+
+    def exceeds(self, seconds: float) -> bool:
+        return self._seconds is not None and self._seconds > seconds
+
+    def at_least(self, seconds: float) -> float:
+        return seconds if self._seconds is None else max(seconds, self._seconds)
+
+    def _parse(self, headers: Dict[str, str]) -> Optional[float]:
+        milliseconds = self._number_in(headers.get("retry-after-ms"))
+        if milliseconds is not None:
+            return milliseconds / 1000
+        retry_after = headers.get("retry-after")
+        if retry_after is None:
+            return None
+        seconds = self._number_in(retry_after)
+        return seconds if seconds is not None else self._seconds_until(retry_after)
+
+    def _number_in(self, value: Optional[str]) -> Optional[float]:
+        if value is None:
+            return None
+        try:
+            return max(float(value), 0.0)
+        except ValueError:
+            return None
+
+    def _seconds_until(self, http_date: str) -> Optional[float]:
+        try:
+            retry_time = parsedate_to_datetime(http_date)
+        except (TypeError, ValueError):
+            return None
+        return max(retry_time.timestamp() - time.time(), 0.0)
+
+
 class RetryPolicy:
     """Which failed requests are worth sending again, and how long to wait before each retry."""
 
     _RETRYABLE_CLIENT_ERRORS = (408, 409, 429)
     # Not "quota" or "billing": Gemini words its per-minute rate limits with both.
     _BILLING_PHRASES = ("credit", "insufficient_quota", "spend", "key limit")
+    # A provider asking for longer is reporting a daily cap or an outage, which isn't worth holding a run for.
+    _LONGEST_REQUESTED_DELAY_SECONDS = 300
 
-    def __init__(self, max_retries: int, delay_seconds: float = 5.0) -> None:
+    def __init__(
+        self, max_retries: int, delay_seconds: float = 5.0, sleep: Callable[[float], None] = time.sleep
+    ) -> None:
         self._max_retries = max_retries
         self._delay_seconds = delay_seconds
+        self._sleep = sleep
 
     def allows_retry(self, retry_number: int) -> bool:
         return retry_number <= self._max_retries
 
     def is_retryable(self, error: Exception) -> bool:
+        requested_delay = RequestedDelay(error)
+        if requested_delay.exceeds(self._LONGEST_REQUESTED_DELAY_SECONDS):
+            LOGGER.warning(
+                "The provider asked for a wait of over %d seconds before retrying; giving up.",
+                self._LONGEST_REQUESTED_DELAY_SECONDS,
+            )
+            return False
+        status = getattr(error, "status_code", None)
+        # The 402 that says when to retry is OpenRouter's in-flight spending budget, which clears as requests settle.
+        if status == 402:
+            return requested_delay.is_stated()
         # Some providers report exhausted credit as a rate limit, and waiting never clears it.
         if any(phrase in str(error).lower() for phrase in self._BILLING_PHRASES):
             return False
-        status = getattr(error, "status_code", None)
         if isinstance(status, int) and 400 <= status < 500:
             return status in self._RETRYABLE_CLIENT_ERRORS
         return True
 
-    def wait_before_retry(self, retry_number: int) -> None:
-        time.sleep(min(self._delay_seconds * retry_number, 8 * self._delay_seconds))
+    def wait_before_retry(self, retry_number: int, error: Optional[Exception] = None) -> None:
+        backoff = min(self._delay_seconds * retry_number, 8 * self._delay_seconds)
+        self._sleep(backoff if error is None else RequestedDelay(error).at_least(backoff))
 
 
 class RetryingCompletionClient(CompletionClient):
@@ -424,12 +482,14 @@ class RetryingCompletionClient(CompletionClient):
         discarded: Optional[Completion] = None
         retries = 0
         while True:
+            failure: Optional[Exception] = None
             try:
                 completion = self._client.complete(messages, logprobs)
             except Exception as error:
                 if not (self._policy.is_retryable(error) and self._policy.allows_retry(retries + 1)):
                     raise
                 LOGGER.warning("A request failed (%s); retrying it.", error)
+                failure = error
             else:
                 if discarded is not None:
                     completion = completion.with_usage_of(discarded)
@@ -438,7 +498,7 @@ class RetryingCompletionClient(CompletionClient):
                 discarded = completion
                 LOGGER.warning("The model returned an empty reply; retrying the request.")
             retries += 1
-            self._policy.wait_before_retry(retries)
+            self._policy.wait_before_retry(retries, failure)
 
     def supports_logprobs(self) -> bool:
         return self._client.supports_logprobs()
