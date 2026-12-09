@@ -3,10 +3,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from iso639 import Lang
 from iso639.exceptions import InvalidLanguageValue
-from machine.corpora import ScriptureRef
+from machine.scripture import VerseRef
 from machine.translation.llm import (
-    ContextVerse,
-    Example,
     ExampleRetrievalMethod,
     ExampleRetrieverFactory,
     LlmCompletionClient,
@@ -16,7 +14,9 @@ from machine.translation.llm import (
     PostEditResult,
     PostEditSegment,
 )
+from tqdm import tqdm
 
+from .context_verses import ContextVerseFinder, TrainingCorpus
 from .utils import merge_dict
 
 LOGGER = logging.getLogger(__name__)
@@ -35,6 +35,9 @@ class PosteditConfig:
     def get_postedit_suffix(self) -> str:
         # "-" rather than postprocessing's "_", so a postedit letter can never be mistaken for a postprocess one
         return "-c" if self._passage_consistency else ""
+
+    def get_options_label(self) -> str:
+        return "passage_consistency" if self._passage_consistency else ""
 
     def get_postedit_remarks(self) -> List[str]:
         return ["The Passage Consistency option has been applied."] if self._passage_consistency else []
@@ -56,48 +59,33 @@ class OpenRouterClientFactory:
         return OpenRouterLlmCompletionClient(model, api_key=self._api_key, **request_parameters)
 
 
-class TrainingCorpus:
-    def __init__(self, sources: Sequence[str], targets: Sequence[str], vrefs: Sequence[str]) -> None:
-        self._sources = sources
-        self._targets = targets
-        self._targets_by_vref = dict(zip(vrefs, targets))
-
-    def examples(self) -> List[Example]:
-        return [Example(source, target) for source, target in zip(self._sources, self._targets) if source and target]
-
-    def target_of(self, vref: str) -> str:
-        return self._targets_by_vref.get(vref, "")
-
-
 class DraftPosteditor:
     def __init__(
         self,
         llm_posteditor: LlmPostEditor,
-        training_corpus: TrainingCorpus,
-        context_verses: int,
+        context_verse_finder: ContextVerseFinder,
         max_workers: int,
         segments_per_request: int,
     ) -> None:
         self._llm_posteditor = llm_posteditor
-        self._training_corpus = training_corpus
-        self._context_verses = context_verses
+        self._context_verse_finder = context_verse_finder
         self._max_workers = max_workers
         self._segments_per_request = segments_per_request
 
-    def postedit(self, refs: Sequence[ScriptureRef], sources: Sequence[str], drafts: Sequence[str]) -> List[str]:
-        verse_rows = [row for row, (ref, source) in enumerate(zip(refs, sources)) if ref.is_verse and source.strip()]
-        vrefs = [str(refs[row].verse_ref) for row in verse_rows]
-        verse_sources = [sources[row] for row in verse_rows]
-        verse_targets = [self._training_corpus.target_of(vref) for vref in vrefs]
-        segments = [
-            PostEditSegment(
-                verse_sources[position], drafts[row], self._context_verses_of(position, verse_sources, verse_targets)
-            )
-            for position, row in enumerate(verse_rows)
+    def postedit(
+        self, verse_refs: Sequence[Optional[VerseRef]], sources: Sequence[str], drafts: Sequence[str]
+    ) -> List[str]:
+        verse_rows = [
+            row for row, (ref, source) in enumerate(zip(verse_refs, sources)) if ref is not None and source.strip()
         ]
-        results = self._postedit_segments(segments)
+        verse_refs_to_postedit = [verse_refs[row] for row in verse_rows]
+        context_verses = self._context_verse_finder.find(verse_refs_to_postedit, [sources[row] for row in verse_rows])
+        segments = [
+            PostEditSegment(sources[row], drafts[row], context) for row, context in zip(verse_rows, context_verses)
+        ]
+        results = self._postedit_segments(segments, self._context_verse_finder.are_consecutive(verse_refs_to_postedit))
 
-        failed_vrefs = [vref for vref, result in zip(vrefs, results) if not result.succeeded]
+        failed_vrefs = [str(verse_refs[row]) for row, result in zip(verse_rows, results) if not result.succeeded]
         if len(failed_vrefs) > 0:
             LOGGER.warning(f"These verses failed to post-edit and keep their draft: {' '.join(failed_vrefs)}")
         num_changed = sum(result.changed for result in results)
@@ -109,24 +97,21 @@ class DraftPosteditor:
             postedited[row] = result.translation
         return postedited
 
-    def _context_verses_of(
-        self, position: int, verse_sources: List[str], verse_targets: List[str]
-    ) -> Tuple[ContextVerse, ...]:
-        context_verses = []
-        for offset in range(-self._context_verses, self._context_verses + 1):
-            neighbour = position + offset
-            if offset != 0 and 0 <= neighbour < len(verse_sources):
-                context_verses.append(ContextVerse(offset, verse_sources[neighbour], verse_targets[neighbour]))
-        return tuple(context_verses)
-
-    def _postedit_segments(self, segments: List[PostEditSegment]) -> Sequence[PostEditResult]:
-        try:
-            return self._llm_posteditor.post_edit_batch(
-                segments, max_workers=self._max_workers, segments_per_request=self._segments_per_request
-            )
-        except PostEditBatchError as error:
-            LOGGER.warning(f"{error} The first error was: {error.__cause__}")
-            return error.results
+    def _postedit_segments(self, segments: List[PostEditSegment], consecutive: bool) -> Sequence[PostEditResult]:
+        with tqdm(total=len(segments), desc="Post-editing", unit="verse") as progress_bar:
+            try:
+                return self._llm_posteditor.post_edit_batch(
+                    segments,
+                    max_workers=self._max_workers,
+                    segments_per_request=self._segments_per_request,
+                    # Segments sent together are shown as one passage only if no other verse comes between them
+                    consecutive=consecutive,
+                    # The status counts every verse finished so far, where tqdm adds to its count
+                    progress=lambda status: progress_bar.update(status.step - progress_bar.n),
+                )
+            except PostEditBatchError as error:
+                LOGGER.warning(f"{error} The first error was: {error.__cause__}")
+                return error.results
 
 
 class PosteditorFactory:
@@ -152,7 +137,12 @@ class PosteditorFactory:
         return client_factory.create(self._config["model"], self._request_parameters())
 
     def create_posteditor(
-        self, completion_client: LlmCompletionClient, src_iso: str, trg_iso: str, training_corpus: TrainingCorpus
+        self,
+        completion_client: LlmCompletionClient,
+        src_iso: str,
+        trg_iso: str,
+        training_corpus: TrainingCorpus,
+        source_verses: Sequence[Tuple[VerseRef, str]],
     ) -> DraftPosteditor:
         example_retriever = ExampleRetrieverFactory.create_example_retriever(
             self._example_retrieval_method(), training_corpus.examples()
@@ -169,18 +159,16 @@ class PosteditorFactory:
         )
         return DraftPosteditor(
             llm_posteditor,
-            training_corpus,
-            self._config["context_verses"],
+            ContextVerseFinder(training_corpus, source_verses, self._config["context_verses"]),
             self._config["max_workers"],
             self._config["segments_per_request"],
         )
 
     def _request_parameters(self) -> Dict[str, Any]:
-        # Without require_parameters, a provider that can't honor the JSON response schema ignores it
-        provider: Dict[str, Any] = {"require_parameters": True}
+        routing: Dict[str, Any] = {}
         if self._config["provider"]:
-            provider.update({"only": [self._config["provider"]], "allow_fallbacks": False})
-        return merge_dict({"provider": provider}, self._config["openrouter"])
+            routing["provider"] = {"only": [self._config["provider"]], "allow_fallbacks": False}
+        return merge_dict(routing, self._config["openrouter"])
 
     def _example_retrieval_method(self) -> ExampleRetrievalMethod:
         method = self._config["example_retrieval"]

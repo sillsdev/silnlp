@@ -313,10 +313,11 @@ class TranslatedTextRowCollection:
         )
 
     def postedit(self, posteditor: DraftPosteditor) -> "TranslatedTextRowCollection":
-        refs = self.get_scripture_refs()
+        verse_refs = [r.ref.verse_ref if r.ref.is_verse else None for r in self._rows]
         sources = [r.text for r in self._rows]
         postedited_drafts = [
-            posteditor.postedit(refs, sources, draft.get_all_translations()) for draft in self.get_translated_drafts()
+            posteditor.postedit(verse_refs, sources, draft.get_all_translations())
+            for draft in self.get_translated_drafts()
         ]
         rows = []
         for i, row in enumerate(self._rows):

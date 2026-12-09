@@ -73,6 +73,8 @@ class SILClearML:
                     'sed -i -e "s#secret_access_key = x*#secret_access_key = $MINIO_SECRET_KEY#" ~/.config/rclone/rclone.conf',
                     'sed -i -e "s#endpoint = .*#endpoint = $MINIO_ENDPOINT_URL#" ~/.config/rclone/rclone.conf',
                     "rclone mount --daemon --no-check-certificate --log-file=/root/rclone_log.txt --log-level=DEBUG --vfs-cache-mode full --vfs-cache-max-size 15G --use-server-modtime miniosilnlp:nlp-research /root/M",
+                    # Post-editing's OpenRouter client isn't in the image, which installs only locked dependencies
+                    "uv pip install --system --break-system-packages openrouter==1.3.230",
                 ],
             )
             if self.commit:

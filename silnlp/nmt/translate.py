@@ -14,12 +14,14 @@ from silnlp.common.corpus import load_corpus
 from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
 from ..common.paratext import book_file_name_digits, get_iso
-from ..common.posteditor import DraftPosteditor, OpenRouterClientFactory, PosteditorFactory, TrainingCorpus
+from ..common.context_verses import TrainingCorpus
+from ..common.posteditor import DraftPosteditor, OpenRouterClientFactory, PosteditorFactory
 from ..common.translation_data_structures import SentenceTranslationGroup
 from ..common.translator import CONFIDENCE_SUFFIX, Translator
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import CheckpointType, Config, DryRunModel, NMTModel
+from .postedit_experiment_data import PosteditExperimentData
 from .quality_estimation import estimate_quality
 
 LOGGER = logging.getLogger((__package__ or "") + ".translate")
@@ -182,8 +184,6 @@ class TranslationTask:
                 draft_options,
                 get_iso(src_project_dir),
                 trg_iso,
-                src_training_rows,
-                trg_training_rows,
             )
 
             translation_failed: List[str] = []
@@ -321,8 +321,6 @@ class TranslationTask:
                             draft_options,
                             src_iso,
                             trg_iso,
-                            src_training_rows,
-                            trg_training_rows,
                         )
                     translator.translate_usfm(
                         src_file_path,
@@ -358,8 +356,6 @@ class TranslationTask:
         draft_options: Optional[DraftOptions],
         src_iso: str,
         trg_iso: str,
-        src_training_rows: List[str],
-        trg_training_rows: List[str],
     ) -> Optional[DraftPosteditor]:
         if (
             draft_options is None
@@ -368,12 +364,12 @@ class TranslationTask:
         ):
             return None
         posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {})
-        training_vrefs = list(load_corpus(config.exp_dir / config.train_vref_filename()))
-        training_corpus = TrainingCorpus(src_training_rows, trg_training_rows, training_vrefs)
+        training_corpus = TrainingCorpus(PosteditExperimentData(config).load_training_rows())
         completion_client = stack.enter_context(
             posteditor_factory.create_completion_client(self.completion_client_factory)
         )
-        return posteditor_factory.create_posteditor(completion_client, src_iso, trg_iso, training_corpus)
+        # Only the text being translated supplies the verses around a verse, as other source text may differ from it
+        return posteditor_factory.create_posteditor(completion_client, src_iso, trg_iso, training_corpus, [])
 
     def _init_translation_task(self, experiment_suffix: str) -> Tuple[Translator, Config, str]:
         clearml = SILClearML(

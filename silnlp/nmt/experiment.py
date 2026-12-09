@@ -8,7 +8,7 @@ import yaml
 
 from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
-from ..common.posteditor import OpenRouterClientFactory
+from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import Config, DryRunModel, NMTModel
@@ -39,6 +39,7 @@ class SILExperiment:
     clearml_tag: Optional[str] = None
     force_infer: bool = False
     test_all_checkpoints: bool = False
+    test_passage_consistency: bool = False
     completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
 
     def __post_init__(self):
@@ -88,6 +89,8 @@ class SILExperiment:
             model=self.model,
             clearml_queue=self.clearml_queue,
             force_infer=self.force_infer,
+            postedit_config=PosteditConfig({"passage_consistency": self.test_passage_consistency}),
+            completion_client_factory=self.completion_client_factory,
         )
 
     def translate(self):
@@ -197,6 +200,13 @@ def main() -> None:
         default=False,
         action="store_true",
         help="When running the test step, test all saved checkpoints instead of just the last/best checkpoint.",
+    )
+    parser.add_argument(
+        "--test-passage-consistency",
+        default=False,
+        action="store_true",
+        help="When running the test step, also post-edit each draft with an LLM for consistency with neighbouring "
+        + "verses, and score it in the same scores file. LLM settings are read from infer.posteditor in config.yml.",
     )
     parser.add_argument("--translate", default=False, action="store_true", help="Create drafts.")
     parser.add_argument(
@@ -310,6 +320,7 @@ def main() -> None:
         score_by_book=args.score_by_book,
         force_infer=args.force_infer,
         test_all_checkpoints=args.test_all_checkpoints,
+        test_passage_consistency=args.test_passage_consistency,
         completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
     )
 
