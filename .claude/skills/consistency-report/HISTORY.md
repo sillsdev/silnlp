@@ -45,7 +45,7 @@ data:
     train: false
 ```
 
-because the project's key-term renderings are today's and would leak the final text into the older snapshots. Then train and check one snapshot at a time, with the same baselines as the main run (no reverse model needed):
+because the project's key-term renderings are today's and would leak the final text into the older snapshots. Then train and check each snapshot, with the same baselines as the main run (no reverse model needed), locally or on ClearML as in step 4 of `SKILL.md`:
 
 ```
 python -m silnlp.nmt.experiment <root>/trajectory/<PROJ>.<YYYY-MM> --preprocess --train --save-checkpoints

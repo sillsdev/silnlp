@@ -18,7 +18,7 @@ These hold on every run:
 - **Anonymised translators.** Refer to people as Translator A, B, … by order of first work. Committer names from the Mercurial log stay out of the report, the spreadsheet and any file shared outside the experiment folder. Tie books to translators only in internal notes, marked internal.
 - **Consistency, framed as process.** The check measures how evenly the translation renders its sources compared with itself, not accuracy, clarity or naturalness. Every flagged item is something worth checking, not a confirmed problem. Describe change over time as process (drafting, revision, harmonisation), never as a quality grade of the team.
 - **Private files.** Create Docs and Sheets private to the user. Inserting the chart needs a public image URL: share the uploaded PNG with "anyone with the link", insert it, then trash the PNG, and only after the user has approved that step in this conversation.
-- **Local training.** Train and score with `queue_name` local (no `--clearml-queue`). A remote ClearML job is subject to the one-remote-job rule in `AGENTS.md`.
+- **One remote job at a time.** Training and scoring can run on a local GPU or on a ClearML queue. Before each remote submission, follow the one-remote-job rule in `AGENTS.md`: run `python scripts/check_clearml_jobs.py` and submit only when it reports no active remote job, so the runs below go to the queue one after another.
 
 ## Steps
 
@@ -84,7 +84,7 @@ python -m silnlp.nmt.consistency.check <root>/NLLB.600M.<iso>-<PROJ> --baseline 
     --alignment --alignment-source en-ESVUS16 --reverse-experiment <root>/NLLB.600M.<iso>-<PROJ>.reverse
 ```
 
-Run them in the background; each training run takes one to two hours on one GPU. Done when `<exp>/consistency/<corpus>/` holds `books`, `chapters`, `pericopes`, `verses`, `words`, `key_terms`, `key_term_occurrences`, `name_variants` and `project` `.tsv` files and the log ends without errors.
+Each training run takes one to two hours on one GPU. To run on ClearML instead, add `--clearml-queue <queue>` to each command, with `--commit <commit>` naming a pushed silnlp commit that has `silnlp/nmt/consistency/`; locally, run them in the background. Done when `<exp>/consistency/<corpus>/` holds `books`, `chapters`, `pericopes`, `verses`, `words`, `key_terms`, `key_term_occurrences`, `name_variants` and `project` `.tsv` files and the log ends without errors.
 
 ### 5. Read the results
 
