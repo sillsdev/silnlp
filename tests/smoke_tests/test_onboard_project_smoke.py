@@ -129,8 +129,3 @@ def test_onboard_project_runs_a_request_with_launch_configuration_options(tmp_pa
     bt_path = Path("/root/M/TEST_DIRECTORY/ONBOARDING_TEST_BT")
     if bt_path.is_file():
         bt_path.unlink()
-    if tmp_path.is_dir():
-        for file in tmp_path.rglob("*"):
-            if file.is_file():
-                file.unlink()
-        tmp_path.rmdir()
