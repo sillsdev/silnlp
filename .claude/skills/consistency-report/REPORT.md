@@ -4,14 +4,11 @@ The report is a Google Doc for a translation team. Write for translators and con
 
 ## Build route
 
-1. Write the report as simple HTML (`<h1>`, `<h2>`, `<p>`, `<ol>`, `<ul>`, `<table>` with a `<th>` header row, `<i>` for renderings) and upload it with Drive `create_file` as a Google Doc, so the tables arrive whole.
-2. Fix the styles the conversion leaves behind, in one guarded `update_doc` batch (read the `google-workspace` skill first):
-   - Heading 2 text not bold;
-   - 11.25 pt space below each body paragraph and each heading's following paragraph, none inside table cells;
-   - table cells padded 3 pt, header row bold, single line spacing in cells;
-   - one empty paragraph after each table.
-3. Insert the chart (history section only) at 468 × 223.4 pt with `insertInlineImage`, using the share, insert, trash route from the guardrails.
-4. Link "accompanying spreadsheet" to the results Sheet.
+1. Write the report in Markdown, in the subset `scripts/report_docx.py` reads (its docstring lists it), with the chart as `![](<PROJ>_history.png)` and the spreadsheet link as `[accompanying spreadsheet](<Sheet URL>)`. Put `<!-- widths: … -->` above each table so the widest column holds the longest text and the widths sum to 468.
+2. Build the .docx: `uv run --no-project --with python-docx python <skill>/scripts/report_docx.py report.md report.docx`. It sets the report's styles (headings not bold, 11.25 pt below body paragraphs, 3 pt cell padding, single-spaced cells, bold header row, an empty paragraph after each table) and embeds the chart at full text width, so the Doc needs no style fixes and the chart never needs a public link.
+3. Upload it with Drive `create_file` (`contentMimeType` `application/vnd.openxmlformats-officedocument.wordprocessingml.document`) so Drive converts it to a Google Doc, titled `<Language> (<PROJ>) Translation Consistency Report`.
+
+To change a Doc later, edit it in place with `update_doc` (read the `google-workspace` skill first). The API can only insert an image from a public URL, so to replace the chart, upload the new PNG to Drive and ask the user to swap it in with Insert › Image › Drive. Share the PNG publicly for `insertInlineImage` only if the user asks for that, and trash it straight after.
 
 Format the renderings in italics everywhere outside tables.
 

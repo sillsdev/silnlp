@@ -16,7 +16,7 @@ These hold on every run:
 
 - **Anonymised translators.** Refer to people as Translator A, B, … by order of first work. Committer names from the Mercurial log stay out of the report, the spreadsheet and any file shared outside the experiment folder. Tie books to translators only in internal notes, marked internal.
 - **Consistency, framed as process.** The check measures how evenly the translation renders its sources compared with itself, not accuracy, clarity or naturalness. Every flagged item is something worth checking, not a confirmed problem. Describe change over time as process (drafting, revision, harmonisation), never as a quality grade of the team.
-- **Chart image.** `insertInlineImage` needs a public image URL, so inserting the chart means sharing the uploaded PNG with "anyone with the link", inserting it, then trashing the PNG. Ask the user before sharing it.
+- **Chart image.** The chart reaches the Doc embedded in the .docx (`REPORT.md`). Ask the user before making any image public to insert it through the API.
 - **One remote job at a time.** Training and scoring can run on a local GPU or on a ClearML queue. Before each remote submission, follow the one-remote-job rule in `AGENTS.md`: run `python scripts/check_clearml_jobs.py` and submit only when it reports no active remote job, so the runs below go to the queue one after another.
 
 ## Steps
