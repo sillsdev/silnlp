@@ -8,6 +8,7 @@ from attr import dataclass
 from machine.corpora import ScriptureRef, TextRow, TextRowFlags, UsfmFileText, UsfmStylesheet, UsfmTextType
 from machine.scripture import VerseRef
 
+from .alignment_training_corpus import AlignmentTrainingCorpus
 from .posteditor import DraftPosteditor
 from .postprocessor import PostprocessHandler
 from .utils import NLTKSentenceTokenizer, add_tags_to_sentence
@@ -310,15 +311,13 @@ class TranslatedTextRowCollection:
         self,
         postprocess_handler: PostprocessHandler,
         draft_index: int,
-        source_train_rows: List[str],
-        target_train_rows: List[str],
+        alignment_training_corpus: AlignmentTrainingCorpus,
     ) -> None:
         postprocess_handler.construct_rows(
             [r.ref for r in self._rows],
             [r.text for r in self._rows],
             self._draft_group.get_drafts()[draft_index - 1].get_all_translations(),
-            source_train_rows,
-            target_train_rows,
+            alignment_training_corpus,
         )
 
     def postedit(self, posteditor: DraftPosteditor) -> "TranslatedTextRowCollection":
