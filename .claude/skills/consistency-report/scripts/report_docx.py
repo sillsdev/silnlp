@@ -1,4 +1,4 @@
-"""Build the report as a .docx from a small Markdown subset, styled to convert cleanly into a Google Doc.
+"""Build the report as a .docx from a small Markdown subset, in a new Google Doc's default styles.
 
 Supported: "# " to "### " headings, paragraphs, "1. " numbered and "- " bulleted items, pipe tables (the first
 row is the header; a "|---|" separator row is skipped), images on their own line as ![](path), *italic* and
@@ -11,7 +11,6 @@ import re
 from pathlib import Path
 
 from docx import Document
-from docx.enum.text import WD_LINE_SPACING
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -21,14 +20,27 @@ from docx.shared import Pt, RGBColor
 class ReportDocument:
     _INLINE = re.compile(r"\*\*(.+?)\*\*|\*(.+?)\*|\[(.+?)\]\((.+?)\)")
     _WIDTHS = re.compile(r"<!--\s*widths:\s*([\d.,\s]+)-->")
+    _LIST_ITEM = re.compile(r"(\d+\.|-) (.+)")
     _TEXT_WIDTH = 468
-    # Per cell, because Google Docs ignores table-level margins when it converts a .docx.
-    _CELL_PADDING_TWIPS = "60"
+    # Google Docs' own cell padding, set per cell because Google ignores table-level margins in a .docx.
+    _CELL_PADDING_TWIPS = "100"
+    # A new Google Doc's named styles: (size, space above, space below, grey level of the text).
+    _GOOGLE_STYLES = {
+        "Title": (26, 0, 3, 0),
+        "Subtitle": (15, 0, 16, 0x66),
+        "Heading 1": (20, 20, 6, 0),
+        "Heading 2": (16, 18, 6, 0),
+        "Heading 3": (14, 16, 4, 0x43),
+        "Heading 4": (12, 14, 4, 0x66),
+        "Heading 5": (11, 12, 4, 0x66),
+        "Heading 6": (11, 12, 4, 0x66),
+    }
 
     def __init__(self, markdown_dir: Path) -> None:
         self._markdown_dir = markdown_dir
         self._doc = Document()
         self._style()
+        self._after_block = False
 
     def build(self, lines: list[str]) -> None:
         widths = None
@@ -44,45 +56,61 @@ class ReportDocument:
                     if not all(re.fullmatch(r":?-+:?", c) for c in cells):
                         rows.append(cells)
                     i += 1
+                self._separate()
                 self._table(rows, widths)
                 widths = None
                 continue
             elif match := re.fullmatch(r"(#{1,3}) (.+)", line):
                 self._doc.add_heading(match.group(2), level=len(match.group(1)))
+                self._after_block = False
             elif match := re.fullmatch(r"!\[[^\]]*\]\((.+)\)", line.strip()):
+                self._separate()
                 self._doc.add_picture(str(self._markdown_dir / match.group(1)), width=Pt(self._TEXT_WIDTH))
-            elif match := re.fullmatch(r"(\d+\.|-) (.+)", line):
+            elif match := self._LIST_ITEM.fullmatch(line):
+                if i == 0 or not self._LIST_ITEM.match(lines[i - 1]):
+                    self._separate()
                 style = "List Bullet" if match.group(1) == "-" else "List Number"
-                item = self._doc.add_paragraph(style=style)
-                self._inline(item, match.group(2))
-                # Items sit tight together, with body spacing after the list as a whole.
-                if i + 1 == len(lines) or not re.match(r"(\d+\.|-) ", lines[i + 1]):
-                    item.paragraph_format.space_after = Pt(11.25)
+                self._inline(self._doc.add_paragraph(style=style), match.group(2))
             elif line.strip():
+                self._separate()
                 self._inline(self._doc.add_paragraph(), line)
             i += 1
 
     def save(self, path: Path) -> None:
         self._doc.save(str(path))
 
+    def _separate(self) -> None:
+        # Google's default body text has no paragraph spacing, so blocks are separated by an empty line.
+        if self._after_block:
+            self._doc.add_paragraph()
+        self._after_block = True
+
     def _style(self) -> None:
         normal = self._doc.styles["Normal"]
         normal.font.name = "Arial"
         normal.font.size = Pt(11)
         normal.paragraph_format.space_before = Pt(0)
-        normal.paragraph_format.space_after = Pt(11.25)
-        normal.paragraph_format.line_spacing = 1.0
+        normal.paragraph_format.space_after = Pt(0)
+        normal.paragraph_format.line_spacing = 1.15
         for name in ("List Number", "List Bullet"):
-            self._doc.styles[name].paragraph_format.space_after = Pt(0)
+            items = self._doc.styles[name].paragraph_format
+            items.space_after = Pt(0)
+            items.left_indent = Pt(36)
+            items.first_line_indent = Pt(-18)
         for section in self._doc.sections:
             section.left_margin = section.right_margin = section.top_margin = section.bottom_margin = Pt(72)
-        for name, size, spacing in (("Heading 1", 24, 12), ("Heading 2", 18, 11.25), ("Heading 3", 14, 12)):
+        for name, (size, above, below, grey) in self._GOOGLE_STYLES.items():
             style = self._doc.styles[name]
-            style.paragraph_format.space_before = style.paragraph_format.space_after = Pt(spacing)
+            style.paragraph_format.space_before = Pt(above)
+            style.paragraph_format.space_after = Pt(below)
             style.font.bold = False
+            style.font.italic = name == "Heading 6"
             style.font.name = "Arial"
             style.font.size = Pt(size)
-            style.font.color.rgb = RGBColor(0, 0, 0)
+            style.font.color.rgb = RGBColor(grey, grey, grey)
+            borders = style.element.pPr.find(qn("w:pBdr")) if style.element.pPr is not None else None
+            if borders is not None:
+                style.element.pPr.remove(borders)
 
     def _inline(self, paragraph, text: str, bold: bool = False) -> None:
         position = 0
@@ -123,11 +151,7 @@ class ReportDocument:
                 cell = table.cell(r, c)
                 cell.width = Pt(widths[c])
                 self._pad(cell)
-                paragraph = cell.paragraphs[0]
-                paragraph.paragraph_format.space_after = Pt(0)
-                paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-                self._inline(paragraph, value, bold=r == 0)
-        self._doc.add_paragraph()
+                self._inline(cell.paragraphs[0], value, bold=r == 0)
 
     def _pad(self, cell) -> None:
         margins = OxmlElement("w:tcMar")
