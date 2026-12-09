@@ -79,6 +79,7 @@ from .config import (
 from .corpora import DataFile
 from .token_occurrence_logger import TokenOccurrenceLogger
 from .tokenizer import NullTokenizer, Tokenizer
+from .translation_scorer import TranslationScorer
 
 LOGGER = logging.getLogger(__name__)
 
@@ -1161,6 +1162,12 @@ class Seq2SeqNMTModel(NMTModel):
 
     def save_effective_config(self, path: Path) -> None:
         write_effective_config(path, self._config.root, self._create_training_arguments(), TRAINING_ARGS_CONFIG_MAPPING)
+
+    def create_translation_scorer(self, ckpt: Union[CheckpointType, str, int]) -> TranslationScorer:
+        tokenizer = self._config.get_tokenizer()
+        model = self._create_inference_model(ckpt, tokenizer, self._config.test_src_lang, self._config.test_trg_lang)
+        device = torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu")
+        return TranslationScorer(model, tokenizer, self._config.infer["infer_batch_size"], device)
 
     def translate_test_files(
         self,

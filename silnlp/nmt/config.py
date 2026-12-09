@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, auto
 from pathlib import Path
 from statistics import mean, median, stdev
-from typing import Any, Dict, Generator, Iterable, List, Optional, Set, TextIO, Tuple, Union, cast
+from typing import TYPE_CHECKING, Any, Dict, Generator, Iterable, List, Optional, Set, TextIO, Tuple, Union, cast
 
 import pandas as pd
 import yaml
@@ -49,6 +49,9 @@ from .corpora import (
 )
 from .data_set_files import DataSetFile, DataSetFileOpener, SplitFiles
 from .tokenizer import Tokenizer
+
+if TYPE_CHECKING:
+    from .translation_scorer import TranslationScorer
 
 LOGGER = logging.getLogger((__package__ or "") + ".config")
 
@@ -260,6 +263,9 @@ class NMTModel(ABC):
 
     def get_num_drafts(self) -> int:
         return self._config.infer.get("num_drafts", 1)
+
+    def create_translation_scorer(self, ckpt: Union[CheckpointType, str, int]) -> "TranslationScorer":
+        raise NotImplementedError(f"{type(self).__name__} cannot score existing translations.")
 
 
 class DryRunModel(NMTModel):

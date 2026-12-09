@@ -9,9 +9,12 @@ from ..common.environment import SilNlpEnv
 from ..common.postprocessor import PostprocessConfig, PostprocessHandler
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
-from .config import Config, DryRunModel, NMTModel
+from .config import CheckpointType, Config, DryRunModel, NMTModel
+from .consistency.check import ConsistencyCheck
+from .consistency.report import ConsistencyReportFactory
 from .test import SUPPORTED_SCORERS, test
 from .translate import TranslationTask
+from .translation_scorer import PriorAdjustedScorer
 
 
 @dataclass
@@ -29,6 +32,7 @@ class SILExperiment:
     run_train: bool = False
     run_test: bool = False
     run_translate: bool = False
+    run_consistency_check: bool = False
     produce_multiple_translations: bool = False
     save_confidences: bool = False
     scorers: Optional[Set[str]] = None
@@ -54,6 +58,13 @@ class SILExperiment:
             self.test()
         if self.run_translate:
             self.translate()
+        if self.run_consistency_check:
+            self.check_consistency()
+
+    def check_consistency(self):
+        print(f"=== Checking consistency ({self.name}) ===")
+        scorer = PriorAdjustedScorer(self.model.create_translation_scorer(CheckpointType.LAST), prior_weight=0.5)
+        ConsistencyCheck(self.config, scorer, self.environment, {}, ConsistencyReportFactory()).run()
 
     def preprocess(self):
         # Do some basic checks before starting the experiment
@@ -202,6 +213,12 @@ def main() -> None:
     )
     parser.add_argument("--translate", default=False, action="store_true", help="Create drafts.")
     parser.add_argument(
+        "--check-consistency",
+        default=False,
+        action="store_true",
+        help="Score how consistently each verse of the training targets is translated, using the last checkpoint.",
+    )
+    parser.add_argument(
         "--multiple-translations",
         default=False,
         action="store_true",
@@ -267,7 +284,7 @@ def main() -> None:
         show_attrs(cli_args=args, envs=environment)
         exit()
 
-    if not (args.preprocess or args.train or args.test or args.translate):
+    if not (args.preprocess or args.train or args.test or args.translate or args.check_consistency):
         args.preprocess = True
         args.train = True
         args.test = True
@@ -306,6 +323,7 @@ def main() -> None:
         run_train=args.train,
         run_test=args.test,
         run_translate=args.translate,
+        run_consistency_check=args.check_consistency,
         produce_multiple_translations=args.multiple_translations,
         save_confidences=args.save_confidences,
         scorers=set(s.lower() for s in args.scorers),
