@@ -109,9 +109,13 @@ class IsoPairInfo:
         return len(self.test_projects) > 0 or self.has_basic_test_data
 
 
-def parse_corpus_pairs(corpus_pairs: List[dict], environment: SilNlpEnv) -> List[CorpusPair]:
+def parse_corpus_pairs(corpus_pairs: Optional[List[dict]], environment: SilNlpEnv) -> List[CorpusPair]:
+    if corpus_pairs is None:
+        raise RuntimeError(
+            "The corpus_pairs setting has no value. List at least one corpus pair, or remove the setting."
+        )
     pairs: List[CorpusPair] = []
-    for pair in corpus_pairs:
+    for pair_number, pair in enumerate(corpus_pairs, start=1):
         if "type" not in pair:
             pair["type"] = ["train", "test", "val"]
         type_strs: Union[str, List[str]] = pair["type"]
@@ -129,7 +133,9 @@ def parse_corpus_pairs(corpus_pairs: List[dict], environment: SilNlpEnv) -> List
             elif type_str == "dict" or type_str == "dictionary":
                 type |= DataFileType.DICT
 
-        src: Union[str, List[Union[dict, str]]] = pair["src"]
+        src: Optional[Union[str, List[Union[dict, str]]]] = pair.get("src")
+        if not src or (isinstance(src, str) and not src.strip()):
+            raise RuntimeError(f"Corpus pair {pair_number} needs at least one corpus in its src setting.")
         src_files = []
         if isinstance(src, str):
             src = src.split(",")
@@ -140,7 +146,9 @@ def parse_corpus_pairs(corpus_pairs: List[dict], environment: SilNlpEnv) -> List
                 src_files.append(DataFile(environment.get_mt_corpus_path(file.pop("name")), environment=environment))
                 for k, v in file.items():
                     setattr(src_files[-1], k, v)
-        trg: Union[str, List[Union[dict, str]]] = pair["trg"]
+        trg: Optional[Union[str, List[Union[dict, str]]]] = pair.get("trg")
+        if not trg or (isinstance(trg, str) and not trg.strip()):
+            raise RuntimeError(f"Corpus pair {pair_number} needs at least one corpus in its trg setting.")
         trg_files = []
         if isinstance(trg, str):
             trg = trg.split(",")
@@ -185,6 +193,12 @@ def parse_corpus_pairs(corpus_pairs: List[dict], environment: SilNlpEnv) -> List
             pair["disjoint_val"] = True
         disjoint_val: bool = pair["disjoint_val"]
         score_threshold: float = pair.get("score_threshold", 0.0)
+        for books_key in ("corpus_books", "test_books"):
+            if books_key in pair and pair[books_key] is None:
+                raise RuntimeError(
+                    f"The {books_key} setting of corpus pair {pair_number} has no value. "
+                    "List at least one book, or remove the setting."
+                )
         corpus_books = get_chapters(pair.get("corpus_books", []))
         test_books = get_chapters(pair.get("test_books", []))
         use_test_set_from: str = pair.get("use_test_set_from", "")
