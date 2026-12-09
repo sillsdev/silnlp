@@ -6,17 +6,17 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from machine.corpora import ScriptureRef, TextRow
 from machine.scripture import ENGLISH_VERSIFICATION, ORIGINAL_VERSIFICATION, VerseRef
 
-from silnlp.nmt.consistency.pericopes import Pericope, Pericopes
+from silnlp.consistency.pericopes import Pericope, Pericopes
 import numpy as np
 import pytest
 
-from silnlp.nmt.consistency.baseline import BaselineScores, ExpectedScores, FixedTolerance, IndicatorBaseline
-from silnlp.nmt.consistency.report import BaselineComparison, ConsistencyReport
-from silnlp.nmt.consistency.reverse import ReverseScore
-from silnlp.nmt.consistency.scored_verse import ScoredVerse
-from silnlp.nmt.consistency.statistics import BootstrapInterval
-from silnlp.nmt.consistency.verse_segments import VerseSegment
-from silnlp.nmt.translation_scorer import TokenScore
+from silnlp.consistency.baseline import BaselineScores, ExpectedScores, FixedTolerance, IndicatorBaseline
+from silnlp.consistency.report import BaselineComparison, ConsistencyReport
+from silnlp.consistency.reverse import ReverseScore
+from silnlp.consistency.scored_verse import ScoredVerse
+from silnlp.consistency.statistics import BootstrapInterval
+from silnlp.consistency.verse_segments import VerseSegment
+from silnlp.consistency.translation_scorer import TokenScore
 
 
 def vref(text: str) -> VerseRef:

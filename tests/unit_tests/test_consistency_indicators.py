@@ -8,16 +8,16 @@ import pytest
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.corpus import Term
-from silnlp.nmt.consistency.alignment import AlignedVerse, VerseAligner
-from silnlp.nmt.consistency.alignment_analysis import AlignmentAnalysis
-from silnlp.nmt.consistency.baseline import BaselineScores, ExpectedScores, FixedTolerance, IndicatorBaseline
-from silnlp.nmt.consistency.baseline import IndicatorBaselineLoader
-from silnlp.nmt.consistency.key_terms import TermList
-from silnlp.nmt.consistency.report import BaselineComparison, ConsistencyReport
-from silnlp.nmt.consistency.scored_verse import ScoredVerse
-from silnlp.nmt.consistency.statistics import BootstrapInterval
-from silnlp.nmt.consistency.verse_segments import VerseSegment
-from silnlp.nmt.translation_scorer import TokenScore
+from silnlp.consistency.alignment import AlignedVerse, VerseAligner
+from silnlp.consistency.alignment_analysis import AlignmentAnalysis
+from silnlp.consistency.baseline import BaselineScores, ExpectedScores, FixedTolerance, IndicatorBaseline
+from silnlp.consistency.baseline import IndicatorBaselineLoader
+from silnlp.consistency.key_terms import TermList
+from silnlp.consistency.report import BaselineComparison, ConsistencyReport
+from silnlp.consistency.scored_verse import ScoredVerse
+from silnlp.consistency.statistics import BootstrapInterval
+from silnlp.consistency.verse_segments import VerseSegment
+from silnlp.consistency.translation_scorer import TokenScore
 
 
 def vref(text: str) -> VerseRef:

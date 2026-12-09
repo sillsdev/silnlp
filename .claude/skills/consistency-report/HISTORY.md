@@ -49,7 +49,7 @@ because the project's key-term renderings are today's and would leak the final t
 
 ```
 python -m silnlp.nmt.experiment <root>/trajectory/<PROJ>.<YYYY-MM> --preprocess --train --save-checkpoints
-python -m silnlp.nmt.consistency.check <root>/trajectory/<PROJ>.<YYYY-MM> --baseline <baselines…> --alignment --alignment-source en-ESVUS16
+python -m silnlp.consistency.check <root>/trajectory/<PROJ>.<YYYY-MM> --baseline <baselines…> --alignment --alignment-source en-ESVUS16
 ```
 
 Delete each snapshot's `run/` folder once its check succeeds; the checkpoints are large and the results don't need them. Done when every snapshot has `consistency/<corpus>/project.tsv`.

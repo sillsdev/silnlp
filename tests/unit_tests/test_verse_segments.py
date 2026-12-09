@@ -2,7 +2,7 @@ from typing import List
 
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
-from silnlp.nmt.consistency.verse_segments import VerseSegment, VerseSegmenter
+from silnlp.consistency.verse_segments import VerseSegment, VerseSegmenter
 
 
 def create_segmenter(*vrefs: str) -> VerseSegmenter:

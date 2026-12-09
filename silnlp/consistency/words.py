@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import List, Sequence
 
-from ..translation_scorer import TokenScore
+from .translation_scorer import TokenScore
 
 
 @dataclass(frozen=True)

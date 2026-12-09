@@ -5,7 +5,7 @@ import pytest
 import torch
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer, PreTrainedModel, PreTrainedTokenizerBase
 
-from silnlp.nmt.translation_scorer import PriorAdjustedScorer, ScoringRequest, TokenScore, TranslationScorer
+from silnlp.consistency.translation_scorer import PriorAdjustedScorer, ScoringRequest, TokenScore, TranslationScorer
 
 
 @pytest.fixture(scope="module")

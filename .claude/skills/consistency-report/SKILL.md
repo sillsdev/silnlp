@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Consistency report
 
-Produce a consistency report for one Paratext project: train an NLLB model on the project, run `silnlp.nmt.consistency.check` against published-Bible baselines, then write a Google Doc with a results spreadsheet beside it. The method and its validation are in `silnlp/nmt/consistency/` and the experiment folder's `RESULTS.md`; this skill is the production recipe.
+Produce a consistency report for one Paratext project: train an NLLB model on the project, run `silnlp.consistency.check` against published-Bible baselines, then write a Google Doc with a results spreadsheet beside it. The method and its validation are in `silnlp/consistency/` and the experiment folder's `RESULTS.md`; this skill is the production recipe.
 
 Commands assume `SIL_NLP_DATA_PATH=M:/`. `<root>` is the experiment folder's name under `M:/MT/experiments/` (the first run used `3D-Kraken`); experiment and baseline arguments are relative to `M:/MT/experiments/`. `<skill>` is this skill's folder.
 
@@ -79,11 +79,11 @@ With different sources, build new baselines first: the same forward pipeline wit
 ```
 python -m silnlp.nmt.experiment <root>/NLLB.600M.<iso>-<PROJ>.reverse --train --save-checkpoints
 python -m silnlp.nmt.experiment <root>/NLLB.600M.<iso>-<PROJ> --train --save-checkpoints
-python -m silnlp.nmt.consistency.check <root>/NLLB.600M.<iso>-<PROJ> --baseline <baselines…> \
+python -m silnlp.consistency.check <root>/NLLB.600M.<iso>-<PROJ> --baseline <baselines…> \
     --alignment --alignment-source en-ESVUS16 --reverse-experiment <root>/NLLB.600M.<iso>-<PROJ>.reverse
 ```
 
-Each training run takes one to two hours on one GPU. To run on ClearML instead, add `--clearml-queue <queue>` to each command, with `--commit <commit>` naming a pushed silnlp commit that has `silnlp/nmt/consistency/`; locally, run them in the background. Done when `<exp>/consistency/<corpus>/` holds `books`, `chapters`, `pericopes`, `verses`, `words`, `key_terms`, `key_term_occurrences`, `name_variants` and `project` `.tsv` files and the log ends without errors.
+Each training run takes one to two hours on one GPU. To run on ClearML instead, add `--clearml-queue <queue>` to each command, with `--commit <commit>` naming a pushed silnlp commit that has `silnlp/consistency/`; locally, run them in the background. Done when `<exp>/consistency/<corpus>/` holds `books`, `chapters`, `pericopes`, `verses`, `words`, `key_terms`, `key_term_occurrences`, `name_variants` and `project` `.tsv` files and the log ends without errors.
 
 ### 5. Read the results
 

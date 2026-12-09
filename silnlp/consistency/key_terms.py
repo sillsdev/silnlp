@@ -4,7 +4,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
-from ...common.corpus import (
+from ..common.corpus import (
     Term,
     get_terms,
     get_terms_glosses_path,
@@ -13,7 +13,7 @@ from ...common.corpus import (
     get_terms_vrefs_path,
     load_corpus,
 )
-from ...common.environment import SilNlpEnv
+from ..common.environment import SilNlpEnv
 from .alignment import AlignedVerse
 from .renderings import RenderingGroups, RenderingMatcher
 

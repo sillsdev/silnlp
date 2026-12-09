@@ -2,7 +2,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from machine.scripture import VerseRef
 
-from ..translation_scorer import TokenScore
+from .translation_scorer import TokenScore
 from .baseline import ExpectedScores
 from .indicators import IndicatorTotals
 from .pericopes import Pericope, Pericopes

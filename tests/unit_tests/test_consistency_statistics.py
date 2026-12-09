@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
-from silnlp.nmt.consistency.baseline import BaselineScores, ExpectedScores, LevelCalibration, ToleranceCalibration
-from silnlp.nmt.consistency.statistics import BandRule, BootstrapInterval
+from silnlp.consistency.baseline import BaselineScores, ExpectedScores, LevelCalibration, ToleranceCalibration
+from silnlp.consistency.statistics import BandRule, BootstrapInterval
 
 
 def baseline_row(reference: str, score: float, tokens: int = 10) -> Dict[str, str]:

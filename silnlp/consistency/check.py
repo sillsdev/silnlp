@@ -8,15 +8,15 @@ from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef, get_chapters
 from tqdm import tqdm
 
-from ...common.corpus import load_corpus
-from ...common.environment import SilNlpEnv
-from ...common.utils import Side
-from ..clearml_connection import TAGS_LIST, SILClearML
-from ..config import Config
-from ..config_utils import load_config
-from ..corpora import DataFile, DataFileMapping
-from ..tokenizer import Tokenizer
-from ..translation_scorer import PriorAdjustedScorer, ScoringRequest, TokenScorer
+from ..common.corpus import load_corpus
+from ..common.environment import SilNlpEnv
+from ..common.utils import Side
+from ..nmt.clearml_connection import TAGS_LIST, SILClearML
+from ..nmt.config import Config
+from ..nmt.config_utils import load_config
+from ..nmt.corpora import DataFile, DataFileMapping
+from ..nmt.tokenizer import Tokenizer
+from .translation_scorer import PriorAdjustedScorer, ScoringRequest, TokenScorer
 from .alignment import VerseAligner
 from .alignment_analysis import AlignmentAnalysis
 from .baseline import IndicatorBaselineLoader
@@ -25,6 +25,7 @@ from .pericopes import Pericopes
 from .report import BaselineComparison, ConsistencyReportFactory
 from .reverse import ReverseScoring
 from .scored_verse import ScoredVerse
+from .scoring_model import ScoringModel
 from .verse_segments import VerseSegment, VerseSegmenter
 
 LOGGER = logging.getLogger(__name__)
@@ -247,7 +248,7 @@ def main() -> None:
     replacement_target = (
         None if args.target is None else DataFile(environment.get_mt_corpus_path(args.target), environment=environment)
     )
-    scorer: TokenScorer = clearml.config.create_model().create_translation_scorer(args.checkpoint)
+    scorer: TokenScorer = ScoringModel.create(clearml.config).create_translation_scorer(args.checkpoint)
     if args.prior_weight != 0:
         scorer = PriorAdjustedScorer(scorer, args.prior_weight)
     baseline = None
@@ -266,7 +267,7 @@ def main() -> None:
     reverse_scoring = None
     if args.reverse_experiment is not None:
         reverse_config = load_config(args.reverse_experiment, environment)
-        reverse_scorer: TokenScorer = reverse_config.create_model().create_translation_scorer("last")
+        reverse_scorer: TokenScorer = ScoringModel.create(reverse_config).create_translation_scorer("last")
         if args.prior_weight != 0:
             reverse_scorer = PriorAdjustedScorer(reverse_scorer, args.prior_weight)
         reverse_scoring = ReverseScoring(reverse_config.create_tokenizer(), reverse_scorer)

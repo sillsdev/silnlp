@@ -1,9 +1,9 @@
 from dataclasses import dataclass
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
-from ...common.utils import Side
-from ..tokenizer import Tokenizer
-from ..translation_scorer import ScoringRequest, TokenScore, TokenScorer
+from ..common.utils import Side
+from ..nmt.tokenizer import Tokenizer
+from .translation_scorer import ScoringRequest, TokenScore, TokenScorer
 from .verse_segments import VerseSegment
 from .words import WordGrouping
 

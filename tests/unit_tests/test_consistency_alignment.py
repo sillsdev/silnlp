@@ -5,9 +5,9 @@ import pytest
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.corpus import Term
-from silnlp.nmt.consistency.alignment import AlignedVerse, AlignmentIndicators, VerseAligner
-from silnlp.nmt.consistency.key_terms import KeyTermConsistency, TermList
-from silnlp.nmt.consistency.renderings import RenderingGroups, RenderingMatcher
+from silnlp.consistency.alignment import AlignedVerse, AlignmentIndicators, VerseAligner
+from silnlp.consistency.key_terms import KeyTermConsistency, TermList
+from silnlp.consistency.renderings import RenderingGroups, RenderingMatcher
 
 
 def aligned(source: str, target: str, links: Sequence[Tuple[int, int]]) -> AlignedVerse:

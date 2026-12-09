@@ -4,10 +4,10 @@ import pytest
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.utils import Side
-from silnlp.nmt.consistency.reverse import ReverseScoring
-from silnlp.nmt.consistency.verse_segments import VerseSegment
+from silnlp.consistency.reverse import ReverseScoring
+from silnlp.consistency.verse_segments import VerseSegment
 from silnlp.nmt.tokenizer import Tokenizer
-from silnlp.nmt.translation_scorer import ScoringRequest, TokenScore, TokenScorer
+from silnlp.consistency.translation_scorer import ScoringRequest, TokenScore, TokenScorer
 
 
 class WordTokenizer(Tokenizer):
