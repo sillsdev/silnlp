@@ -1,0 +1,14 @@
+# Never preprocessed or trained, so it translates with the base model and has no training data
+data:
+  corpus_pairs:
+  - src: en-BSB
+    trg: es-LBLA
+  lang_codes:
+    en: eng_Latn
+    es: spa_Latn
+  terms:
+    train: false
+    include_glosses: false
+infer:
+  infer_batch_size: 4
+model: facebook/nllb-200-distilled-1.3B

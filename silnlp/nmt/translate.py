@@ -8,8 +8,7 @@ from typing import Generator, Iterable, List, Optional, Tuple, Union
 from machine.corpora import UsfmFileTextCorpus, create_versification_ref_corpus, extract_scripture_corpus
 from machine.scripture import book_number_to_id, get_chapters
 
-from silnlp.common.corpus import load_corpus
-
+from ..common.alignment_training_corpus import AlignmentTrainingCorpus
 from ..common.environment import SilNlpEnv
 from ..common.paratext import book_file_name_digits
 from ..common.postprocessor import PostprocessConfig, PostprocessHandler
@@ -170,8 +169,9 @@ class TranslationTask:
             if translator.produces_translations():
                 output_dir.mkdir(exist_ok=True, parents=True)
 
-            src_training_rows = list(load_corpus(config.exp_dir / config.train_src_detok_filename()))
-            trg_training_rows = list(load_corpus(config.exp_dir / config.train_trg_detok_filename()))
+            alignment_training_corpus = AlignmentTrainingCorpus(
+                config.exp_dir / config.train_src_detok_filename(), config.exp_dir / config.train_trg_detok_filename()
+            )
 
             translation_failed: List[str] = []
             for book_num, chapters in book_nums.items():
@@ -184,8 +184,7 @@ class TranslationTask:
                         book,
                         output_path,
                         trg_iso,
-                        src_training_rows,
-                        trg_training_rows,
+                        alignment_training_corpus,
                         produce_multiple_translations,
                         save_confidences,
                         chapters if chapters else None,
@@ -260,8 +259,9 @@ class TranslationTask:
             else:
                 src_file_paths = list(p for p in src_path.rglob("*.*") if p.is_file())
 
-            src_training_rows: Optional[List[str]] = None
-            trg_training_rows: Optional[List[str]] = None
+            alignment_training_corpus = AlignmentTrainingCorpus(
+                config.exp_dir / config.train_src_detok_filename(), config.exp_dir / config.train_trg_detok_filename()
+            )
             for src_file_path in src_file_paths:
                 if trg_path.is_dir():
                     if src_path.is_file():
@@ -296,16 +296,12 @@ class TranslationTask:
                         src_file_path, trg_file_path, src_iso, trg_iso, produce_multiple_translations, tags
                     )
                 elif ext == ".usfm" or ext == ".sfm":
-                    if src_training_rows is None or trg_training_rows is None:
-                        src_training_rows = list(load_corpus(config.exp_dir / config.train_src_detok_filename()))
-                        trg_training_rows = list(load_corpus(config.exp_dir / config.train_trg_detok_filename()))
                     translator.translate_usfm(
                         src_file_path,
                         trg_file_path,
                         src_iso,
                         trg_iso,
-                        src_training_rows=src_training_rows,
-                        trg_training_rows=trg_training_rows,
+                        alignment_training_corpus=alignment_training_corpus,
                         produce_multiple_translations=produce_multiple_translations,
                         save_confidences=save_confidences,
                         postprocess_handler=postprocess_handler,

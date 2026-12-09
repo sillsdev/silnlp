@@ -34,6 +34,7 @@ from machine.translation import WordAlignmentMatrix
 
 from ..alignment.utils import compute_alignment_scores
 from ..nmt.corpora import CorpusPair
+from .alignment_training_corpus import AlignmentTrainingCorpus
 from .corpus import load_corpus, write_corpus
 from .environment import SilNlpEnv
 
@@ -411,14 +412,24 @@ class PostprocessHandler:
     # For example, the marker placement metadata needs to be recreated for each new draft
     # because it uses text alignment, but other metadata may only need to be created once overall,
     # or once per source project. This may change what part of the process we want this function to be called at
-    def construct_rows(self, refs: List[ScriptureRef], source: List[str], translation: List[str], train_source: List[str], train_target: List[str]) -> None:
+    def construct_rows(
+        self,
+        refs: List[ScriptureRef],
+        source: List[str],
+        translation: List[str],
+        alignment_training_corpus: AlignmentTrainingCorpus,
+    ) -> None:
         for config in self.configs:
             config.rows = [UpdateUsfmRow([ref], t, {}) for ref, t in zip(refs, translation)]
 
-        self._construct_place_markers_metadata(source, translation, train_source, train_target)
+        self._construct_place_markers_metadata(source, translation, alignment_training_corpus)
 
     def _construct_place_markers_metadata(
-        self, source: List[str], translation: List[str], train_source: List[str], train_target: List[str], aligner: str = "eflomal"
+        self,
+        source: List[str],
+        translation: List[str],
+        alignment_training_corpus: AlignmentTrainingCorpus,
+        aligner: str = "eflomal",
     ) -> None:
         pm_configs = [
             config
@@ -429,7 +440,10 @@ class PostprocessHandler:
             return
 
         tokenizer = LatinWordTokenizer()
-        alignments = self._get_alignment_matrices(source + train_source, translation + train_target, aligner, only_fetch_alignments_for_first_n=len(source))
+        aligner_src_sentences, aligner_trg_sentences = alignment_training_corpus.append_to(source, translation)
+        alignments = self._get_alignment_matrices(
+            aligner_src_sentences, aligner_trg_sentences, aligner, only_fetch_alignments_for_first_n=len(source)
+        )
         for i, (s, t, alignment) in enumerate(zip(source, translation, alignments)):
             source_tokens = list(tokenizer.tokenize(s))
             translation_tokens = list(tokenizer.tokenize(t))

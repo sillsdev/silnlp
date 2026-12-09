@@ -4,9 +4,11 @@ from typing import Dict, List
 
 import pytest
 
+from silnlp.common.alignment_training_corpus import AlignmentTrainingCorpus
 from silnlp.common.environment import SilNlpEnv
 from silnlp.common.postprocessor import PostprocessConfig, PostprocessHandler
 from silnlp.nmt.config_utils import load_config
+from silnlp.nmt.postprocess import DraftMetadata, postprocess_draft
 from silnlp.nmt.translate import TranslationTask
 from tests.smoke_tests.mock_pretrained_model import (
     FixedTranslationPreTrainedModelProviderFactory,
@@ -45,7 +47,7 @@ def test_translate_book():
     # Inferencing is done by a mock model that "translates" every sentence to the same fixed
     # sentence, so the content of the draft is known.
     model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
-    translation_task = create_translation_task(environment, model_provider_factory)
+    translation_task = create_translation_task(EXPERIMENT_NAME, environment, model_provider_factory)
 
     translation_task.translate_books(
         books=BOOK,
@@ -58,9 +60,10 @@ def test_translate_book():
     )
 
     check_last_checkpoint_was_used(model_provider_factory, exp_dir)
-    num_verses = check_book_draft(exp_dir, model_provider_factory.translation)
-    check_vref_export(exp_dir, num_verses)
-    check_usfm_confidences(get_book_draft_path(exp_dir), num_verses)
+    draft_path = get_book_draft_path(get_infer_dir(exp_dir))
+    num_verses = check_book_draft(draft_path, model_provider_factory.translation)
+    check_vref_export(draft_path, num_verses)
+    check_usfm_confidences(draft_path, num_verses)
 
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
 
@@ -72,7 +75,7 @@ def test_translate_text_file():
     num_sentences = len(read_lines(exp_dir / SOURCE_FILE_NAME))
 
     model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
-    translation_task = create_translation_task(environment, model_provider_factory)
+    translation_task = create_translation_task(EXPERIMENT_NAME, environment, model_provider_factory)
 
     translation_task.translate_files(
         src=SOURCE_FILE_NAME,
@@ -96,7 +99,7 @@ def test_translate_usfm_file():
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
 
     model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
-    translation_task = create_translation_task(environment, model_provider_factory)
+    translation_task = create_translation_task(EXPERIMENT_NAME, environment, model_provider_factory)
 
     # Placing the paragraph markers aligns the draft together with the experiment's training data
     place_markers_config = PostprocessConfig({"paragraph_behavior": "place"}, environment)
@@ -122,13 +125,82 @@ def test_translate_usfm_file():
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
 
 
+def test_translate_book_with_base_model_and_no_training_data():
+    environment = set_up_environment()
+    experiment_name = "test_translate_base_model"
+    exp_dir = environment.get_mt_exp_dir(experiment_name)
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+    model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
+    translation_task = create_translation_task(experiment_name, environment, model_provider_factory)
+
+    translation_task.translate_books(books=BOOK, src_project=SOURCE_PROJECT, trg_project=None, trg_iso=None)
+
+    check_base_model_was_used(model_provider_factory)
+    check_book_draft(get_book_draft_path(get_base_model_infer_dir(exp_dir)), model_provider_factory.translation)
+
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+
+def test_translate_usfm_file_places_markers_without_training_data():
+    environment = set_up_environment()
+    experiment_name = "test_translate_base_model"
+    exp_dir = environment.get_mt_exp_dir(experiment_name)
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+    model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
+    translation_task = create_translation_task(experiment_name, environment, model_provider_factory)
+
+    place_markers_config = PostprocessConfig({"paragraph_behavior": "place"}, environment)
+    translation_task.translate_files(
+        src=SOURCE_USFM_FILE_NAME,
+        trg=None,
+        src_iso=None,
+        trg_iso=None,
+        postprocess_handler=PostprocessHandler([place_markers_config], environment=environment),
+    )
+
+    check_base_model_was_used(model_provider_factory)
+    draft_path = get_base_model_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
+    check_placed_markers_draft(draft_path.with_stem(draft_path.stem + place_markers_config.get_postprocess_suffix()))
+
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+
+def test_postprocess_draft_places_markers_without_training_data():
+    environment = set_up_environment()
+    experiment_name = "test_translate_base_model"
+    exp_dir = environment.get_mt_exp_dir(experiment_name)
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+    model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
+    translation_task = create_translation_task(experiment_name, environment, model_provider_factory)
+    translation_task.translate_files(src=SOURCE_USFM_FILE_NAME, trg=None, src_iso=None, trg_iso=None)
+    draft_path = get_base_model_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
+
+    place_markers_config = PostprocessConfig({"paragraph_behavior": "place"}, environment)
+    postprocess_draft(
+        DraftMetadata(source_path=exp_dir / SOURCE_USFM_FILE_NAME, draft_path=draft_path, source_project=""),
+        PostprocessHandler([place_markers_config], include_base=False, environment=environment),
+        AlignmentTrainingCorpus(exp_dir / "train.src.detok.txt", exp_dir / "train.trg.detok.txt"),
+        book=BOOK,
+        environment=environment,
+    )
+
+    check_placed_markers_draft(draft_path.with_stem(draft_path.stem + place_markers_config.get_postprocess_suffix()))
+
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+
 def create_translation_task(
-    environment: SilNlpEnv, model_provider_factory: FixedTranslationPreTrainedModelProviderFactory
+    experiment_name: str,
+    environment: SilNlpEnv,
+    model_provider_factory: FixedTranslationPreTrainedModelProviderFactory,
 ) -> TranslationTask:
     # The translation task seeds the config and resolves the checkpoint itself
-    config = load_config(EXPERIMENT_NAME, environment)
+    config = load_config(experiment_name, environment)
     return TranslationTask(
-        name=EXPERIMENT_NAME,
+        name=experiment_name,
         checkpoint="last",
         model=create_model_with_mock_pretrained_model(config, model_provider_factory),
         environment=environment,
@@ -142,8 +214,12 @@ def check_last_checkpoint_was_used(
     assert model_provider_factory.inference_model_names == [str(expected_checkpoint_dir)]
 
 
-def check_book_draft(exp_dir: Path, expected_translation: str) -> int:
-    lines = read_lines(get_book_draft_path(exp_dir))
+def check_base_model_was_used(model_provider_factory: FixedTranslationPreTrainedModelProviderFactory):
+    assert model_provider_factory.inference_model_names == ["facebook/nllb-200-distilled-1.3B"]
+
+
+def check_book_draft(draft_path: Path, expected_translation: str) -> int:
+    lines = read_lines(draft_path)
     assert lines[0] == f"\\id {BOOK}"
     check_no_blank_lines(lines)
     check_draft_remark(lines, f"project {SOURCE_PROJECT}", PARAGRAPHS_MOVED_REMARK)
@@ -155,6 +231,13 @@ def check_usfm_file_draft(draft_path: Path, expected_paragraph_remark: str, expe
     check_no_blank_lines(lines)
     check_draft_remark(lines, f"file {SOURCE_USFM_FILE_NAME}", expected_paragraph_remark)
     return check_draft_verses(lines, expected_translation)
+
+
+def check_placed_markers_draft(draft_path: Path):
+    # The mock draft repeats one sentence, so where the aligner puts each paragraph break is arbitrary
+    lines = read_lines(draft_path)
+    check_no_blank_lines(lines)
+    check_draft_remark(lines, f"file {SOURCE_USFM_FILE_NAME}", PARAGRAPHS_PLACED_REMARK)
 
 
 def check_no_blank_lines(lines: List[str]):
@@ -178,10 +261,10 @@ def check_draft_verses(lines: List[str], expected_translation: str) -> int:
     return len(verses)
 
 
-def check_vref_export(exp_dir: Path, num_verses: int):
+def check_vref_export(draft_path: Path, num_verses: int):
     # The --vref option additionally exports the draft in the original versification, which has
     # one line for every verse of the Bible and is therefore mostly empty.
-    vref_lines = read_lines(get_book_draft_path(exp_dir).with_suffix(".txt"))
+    vref_lines = read_lines(draft_path.with_suffix(".txt"))
     assert len(vref_lines) > num_verses
     assert len([line for line in vref_lines if line != ""]) == num_verses
 
@@ -229,9 +312,13 @@ def get_infer_dir(exp_dir: Path) -> Path:
     return exp_dir / "infer" / str(CHECKPOINT_STEP)
 
 
-def get_book_draft_path(exp_dir: Path) -> Path:
+def get_base_model_infer_dir(exp_dir: Path) -> Path:
+    return exp_dir / "infer" / "base"
+
+
+def get_book_draft_path(infer_dir: Path) -> Path:
     # The digits in the file name are the Paratext book number of the book
-    return get_infer_dir(exp_dir) / SOURCE_PROJECT / f"{BOOK_NUMBER}{BOOK}.SFM"
+    return infer_dir / SOURCE_PROJECT / f"{BOOK_NUMBER}{BOOK}.SFM"
 
 
 def read_verse_confidences(path: Path) -> List[float]:
