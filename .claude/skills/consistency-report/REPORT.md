@@ -1,6 +1,6 @@
 # Writing the report
 
-The report is a Google Doc for a translation team, read first by the requester. Write for translators and consultants: plain language, book names spelled out, no statistics vocabulary (no ρ, confidence intervals or deviations; say "less consistent than expected"). Every sentence must trace to the results files or the project history.
+The report is a Google Doc for a translation team. Write for translators and consultants: plain language, book names spelled out, no statistics vocabulary (no ρ, confidence intervals or deviations; say "less consistent than expected"). Every sentence must trace to the results files or the project history.
 
 ## Build route
 
@@ -19,7 +19,7 @@ Format the renderings in italics everywhere outside tables.
 
 ### Title and notice
 
-Title (Heading 1): `<Language> (<PROJ>): Translation Consistency Report`. Under it, in italics, the distribution notice from step 1, then "Prepared by SIL Language Technology, <Month Year>."
+Title (Heading 1): `<Language> (<PROJ>): Translation Consistency Report`. Under it, in italics, any notice from step 1, then "Prepared by SIL Language Technology, <Month Year>."
 
 ### Summary
 
@@ -71,7 +71,7 @@ A numbered list. Each item starts with a bold action ("**Agree on spellings for 
 - deciding the rendering of a key term with competing renderings, the divine name especially;
 - checking the passages flagged as least consistent;
 - checking the verses where source content may be missing;
-- telling the requester which reference translations the team uses, when source coverage suggests a different source than assumed;
+- telling us which reference translations the team uses, when source coverage suggests a different source than assumed;
 - planning a consistency pass once drafting is complete.
 
 ### Further detail

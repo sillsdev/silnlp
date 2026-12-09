@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Consistency report
 
-Produce a consistency report for one Paratext project: train an NLLB model on the project, run `silnlp.nmt.consistency.check` against published-Bible baselines, then write a Google Doc for the requester with a results spreadsheet beside it. The method and its validation are in `silnlp/nmt/consistency/` and the experiment folder's `RESULTS.md`; this skill is the production recipe.
+Produce a consistency report for one Paratext project: train an NLLB model on the project, run `silnlp.nmt.consistency.check` against published-Bible baselines, then write a Google Doc with a results spreadsheet beside it. The method and its validation are in `silnlp/nmt/consistency/` and the experiment folder's `RESULTS.md`; this skill is the production recipe.
 
 Commands assume `SIL_NLP_DATA_PATH=M:/`. `<root>` is the experiment folder's name under `M:/MT/experiments/` (the first run used `3D-Kraken`); experiment and baseline arguments are relative to `M:/MT/experiments/`. `<skill>` is this skill's folder.
 
@@ -14,7 +14,6 @@ Commands assume `SIL_NLP_DATA_PATH=M:/`. `<root>` is the experiment folder's nam
 
 These hold on every run:
 
-- **Audience.** The report goes to whoever requested it, never straight to the translation team. Put the distribution notice under the title (for example "Draft for review by <requester>. Not for distribution to the translation team until <condition>.") and title the Doc "… (DRAFT)". Ask the requester for the condition; for a project in a 3D Review study it is "until the team has completed the 3D Review".
 - **Anonymised translators.** Refer to people as Translator A, B, … by order of first work. Committer names from the Mercurial log stay out of the report, the spreadsheet and any file shared outside the experiment folder. Tie books to translators only in internal notes, marked internal.
 - **Consistency, framed as process.** The check measures how evenly the translation renders its sources compared with itself, not accuracy, clarity or naturalness. Every flagged item is something worth checking, not a confirmed problem. Describe change over time as process (drafting, revision, harmonisation), never as a quality grade of the team.
 - **Private files.** Create Docs and Sheets private to the user. Inserting the chart needs a public image URL: share the uploaded PNG with "anyone with the link", insert it, then trash the PNG, and only after the user has approved that step in this conversation.
@@ -28,7 +27,7 @@ Settle with the user, and write down in `M:/MT/experiments/<root>/RESULTS.md`:
 
 - the project id (`<iso>-<PROJ>`, as its extract is named in `M:/MT/scripture/`) and its language's NLLB code;
 - the source texts the team translates from, with a reader-facing name for each (default: `en-ESVUS16` ESV, `en-NIV84` NIV, `ha-HCL` Hausa; ask the team's consultant when unsure, because the wrong source pair inflates "missing content" flags);
-- the requester, the distribution condition, and whether the report needs the history section (`HISTORY.md`).
+- who will read the report, any restriction on who may see it (put it under the title as a notice), and whether the report needs the history section (`HISTORY.md`).
 
 Done when every item has a value and the extract is current (compare its verse count with the live project).
 
@@ -102,7 +101,7 @@ Alignment produces noise renderings (function words such as particles or pronoun
 
 ```
 python <skill>/scripts/build_results_sheet.py <exp>/consistency/<corpus> "<Language> (<PROJ>)" <out>.xlsx \
-    --source en-ESVUS16=ESV --source en-NIV84=NIV --source ha-HCL=Hausa --banner "<distribution notice>"
+    --source en-ESVUS16=ESV --source en-NIV84=NIV --source ha-HCL=Hausa [--banner "<notice>"]
 ```
 
 Upload it to Drive as a Google Sheet (`create_file`, converting the .xlsx), private. Done when the Sheet opens with an About tab followed by the data tabs.

@@ -64,9 +64,8 @@ def main() -> None:
     parser.add_argument("--baselines", type=int, default=5, help="How many published Bibles the bands compare with")
     parser.add_argument(
         "--banner",
-        default="Draft for review. Not for distribution to the translation team until "
-        "the requester has approved it.",
-        help="Distribution notice under the title, as in the report",
+        default="",
+        help="Notice under the title, such as a restriction on who may see the results",
     )
     args = parser.parse_args()
     source_names = dict(s.split("=", 1) for s in args.source)
