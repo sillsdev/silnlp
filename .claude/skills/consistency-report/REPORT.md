@@ -77,7 +77,7 @@ A numbered list. Each item starts with a bold action ("**Agree on spellings for 
 
 ### Appendices
 
-Letter them A, B, … in this order, including only those with content, and update the recommendations' "See Appendix" references to match:
+Each is a Heading 2 (`## Appendix A: Name spellings`). Letter them A, B, … in this order, including only those with content, and update the recommendations' "See Appendix" references to match:
 
 - **Name spellings.** Intro: "These are the most frequent names that are spelled in more than one way. The most common form is listed first; the other forms are listed with how often they occur and some of the books where they are used." Table: Name | Most common form | Other forms (count; example books). About 10–12 names, most frequent first. If names differ between Testaments, add a paragraph noting it may follow a deliberate decision to base New Testament forms on the Greek. If names are consistent, say so in the key-terms appendix instead.
 - **Key terms with competing renderings.** Intro noting that some variation is intended, "so please treat this list as a set of questions for the team." A bulleted list: bold term, occurrence count, the usual rendering and the others with where they occur.

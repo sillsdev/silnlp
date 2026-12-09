@@ -51,10 +51,13 @@ class ReportDocument:
                 self._doc.add_heading(match.group(2), level=len(match.group(1)))
             elif match := re.fullmatch(r"!\[[^\]]*\]\((.+)\)", line.strip()):
                 self._doc.add_picture(str(self._markdown_dir / match.group(1)), width=Pt(self._TEXT_WIDTH))
-            elif match := re.fullmatch(r"\d+\. (.+)", line):
-                self._inline(self._doc.add_paragraph(style="List Number"), match.group(1))
-            elif match := re.fullmatch(r"- (.+)", line):
-                self._inline(self._doc.add_paragraph(style="List Bullet"), match.group(1))
+            elif match := re.fullmatch(r"(\d+\.|-) (.+)", line):
+                style = "List Bullet" if match.group(1) == "-" else "List Number"
+                item = self._doc.add_paragraph(style=style)
+                self._inline(item, match.group(2))
+                # Items sit tight together, with body spacing after the list as a whole.
+                if i + 1 == len(lines) or not re.match(r"(\d+\.|-) ", lines[i + 1]):
+                    item.paragraph_format.space_after = Pt(11.25)
             elif line.strip():
                 self._inline(self._doc.add_paragraph(), line)
             i += 1
@@ -68,10 +71,14 @@ class ReportDocument:
         normal.font.size = Pt(11)
         normal.paragraph_format.space_before = Pt(0)
         normal.paragraph_format.space_after = Pt(11.25)
+        normal.paragraph_format.line_spacing = 1.0
         for name in ("List Number", "List Bullet"):
-            self._doc.styles[name].paragraph_format.space_after = Pt(6)
-        for name, size in (("Heading 1", 20), ("Heading 2", 16), ("Heading 3", 13)):
+            self._doc.styles[name].paragraph_format.space_after = Pt(0)
+        for section in self._doc.sections:
+            section.left_margin = section.right_margin = section.top_margin = section.bottom_margin = Pt(72)
+        for name, size, spacing in (("Heading 1", 24, 12), ("Heading 2", 18, 11.25), ("Heading 3", 14, 12)):
             style = self._doc.styles[name]
+            style.paragraph_format.space_before = style.paragraph_format.space_after = Pt(spacing)
             style.font.bold = False
             style.font.name = "Arial"
             style.font.size = Pt(size)
