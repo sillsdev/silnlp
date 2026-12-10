@@ -20,11 +20,11 @@ from machine.scripture import book_number_to_id, get_chapters
 from transformers.trainer_utils import get_last_checkpoint
 
 from ..common.corpus import load_corpus
+from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
 from ..common.paratext import book_file_name_digits, get_book_path
 from ..common.postprocessor import (
     NoDetectedQuoteConventionException,
-    PostprocessConfig,
     PostprocessHandler,
     UnknownQuoteConventionException,
 )
@@ -155,7 +155,7 @@ def postprocess_draft(
     training_corpus_pairs: Optional[List[CorpusPair]] = None,
     environment: SilNlpEnv = SilNlpEnv.create_standard_environment(),
     train_src_filepath: Path | None = None,
-    train_trg_filepath: Path | None = None
+    train_trg_filepath: Path | None = None,
 ) -> None:
     if training_corpus_pairs is None:
         training_corpus_pairs = []
@@ -204,7 +204,7 @@ def postprocess_draft(
             [s.text for s in src_sentences.sentences],
             [s.text for s in draft_sentences.sentences],
             train_src_sentences,
-            train_trg_sentences
+            train_trg_sentences,
         )
 
         with draft_metadata.source_path.open(encoding=encoding) as f:
@@ -266,13 +266,15 @@ def postprocess_experiment(
 
     with (config.exp_dir / "translate_config.yml").open("r", encoding="utf-8") as file:
         translate_config = yaml.safe_load(file)
-        postprocess_configs = [PostprocessConfig(pc, environment) for pc in translate_config.get("postprocess", [])]
+    options_postprocess_handler = DraftOptions.from_translate_config(
+        translate_config, environment
+    ).create_handler_for_postprocess_only_variants()
 
     if postprocess_handler is None:
-        postprocess_handler = PostprocessHandler(postprocess_configs, include_base=False, environment=environment)
+        postprocess_handler = options_postprocess_handler
 
     for draft_metadata in draft_metadata_list:
-        if postprocess_configs:
+        if options_postprocess_handler.configs:
             postprocess_draft(
                 draft_metadata,
                 postprocess_handler,
@@ -280,7 +282,7 @@ def postprocess_experiment(
                 training_corpus_pairs=config.corpus_pairs,
                 environment=environment,
                 train_src_filepath=config.exp_dir / config.train_src_detok_filename(),
-                train_trg_filepath=config.exp_dir / config.train_trg_detok_filename()
+                train_trg_filepath=config.exp_dir / config.train_trg_detok_filename(),
             )
 
 

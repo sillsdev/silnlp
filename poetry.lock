@@ -219,10 +219,9 @@ files = [
 name = "annotated-types"
 version = "0.8.0"
 description = "Reusable constraint types to use with typing.Annotated"
-optional = true
+optional = false
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "extra == \"llm\""
 files = [
     {file = "annotated_types-0.8.0-py3-none-any.whl", hash = "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0"},
     {file = "annotated_types-0.8.0.tar.gz", hash = "sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7"},
@@ -1377,6 +1376,23 @@ files = [
 ]
 
 [[package]]
+name = "h2"
+version = "4.4.1"
+description = "Pure-Python HTTP/2 protocol implementation"
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "extra == \"llm\""
+files = [
+    {file = "h2-4.4.1-py3-none-any.whl", hash = "sha256:0e25f1462b23c9cb82d9eb02e28bc706dac2a68cb457c6a0d74d63c8a2a5d0e6"},
+    {file = "h2-4.4.1.tar.gz", hash = "sha256:4e866ffb1a869ae14dd9b5e6beb5c24a13da0495ad72b65925ded182521c1516"},
+]
+
+[package.dependencies]
+hpack = ">=4.2,<5"
+hyperframe = ">=6.1,<7"
+
+[[package]]
 name = "hanzidentifier"
 version = "1.3.0"
 description = "Python module that identifies Chinese text as Simplified or Traditional."
@@ -1423,6 +1439,19 @@ files = [
 tests = ["pytest"]
 
 [[package]]
+name = "hpack"
+version = "4.2.0"
+description = "Pure-Python HPACK header encoding"
+optional = true
+python-versions = ">=3.10"
+groups = ["main"]
+markers = "extra == \"llm\""
+files = [
+    {file = "hpack-4.2.0-py3-none-any.whl", hash = "sha256:858ac0b02280fa582b5080d68db0899c62a80375e0e5413a74970c5e518b6986"},
+    {file = "hpack-4.2.0.tar.gz", hash = "sha256:0895cfa3b5531fc65fe439c05eb65144f123bf7a394fcaa56aa423548d8e45c0"},
+]
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 description = "A minimal low-level HTTP client."
@@ -1459,6 +1488,7 @@ files = [
 [package.dependencies]
 anyio = "*"
 certifi = "*"
+h2 = {version = ">=3,<5", optional = true, markers = "extra == \"http2\""}
 httpcore = "==1.*"
 idna = "*"
 
@@ -1506,6 +1536,19 @@ torch = ["safetensors[torch]", "torch"]
 typing = ["types-PyYAML", "types-simplejson", "types-toml", "types-tqdm", "types-urllib3", "typing-extensions (>=4.8.0)"]
 
 [[package]]
+name = "hyperframe"
+version = "6.1.0"
+description = "Pure-Python HTTP/2 framing"
+optional = true
+python-versions = ">=3.9"
+groups = ["main"]
+markers = "extra == \"llm\""
+files = [
+    {file = "hyperframe-6.1.0-py3-none-any.whl", hash = "sha256:b03380493a519fce58ea5af42e4a42317bf9bd425596f7a0835ffce80f1a42e5"},
+    {file = "hyperframe-6.1.0.tar.gz", hash = "sha256:f630908a00854a7adeabd6382b43923a4c4cd4b821fcb527e6ab9e15382a3b08"},
+]
+
+[[package]]
 name = "idna"
 version = "3.19"
 description = "Internationalized Domain Names in Applications (IDNA)"
@@ -1522,15 +1565,15 @@ all = ["coverage (>=7.10.0)", "hypothesis (>=6.141.1)", "mypy (>=1.11.2)", "pyte
 
 [[package]]
 name = "importlib-metadata"
-version = "9.0.1"
+version = "8.9.0"
 description = "Read metadata from Python packages"
 optional = true
 python-versions = ">=3.10"
 groups = ["main"]
 markers = "extra == \"llm\""
 files = [
-    {file = "importlib_metadata-9.0.1-py3-none-any.whl", hash = "sha256:bba5600596a7e21f3eef53281cf28d6a5195634d2f2b78ff9501a3272c6eaab0"},
-    {file = "importlib_metadata-9.0.1.tar.gz", hash = "sha256:ab830580bc0ef3db61ce8fae716389e5462b67e033018bab6d8f80ef17172f99"},
+    {file = "importlib_metadata-8.9.0-py3-none-any.whl", hash = "sha256:e0f761b6ea91ced3b0844c14c9d955224d538105921f8e6754c00f6ca79fba7f"},
+    {file = "importlib_metadata-8.9.0.tar.gz", hash = "sha256:58850626cef4bd2df100378b0f2aea9724a7b92f10770d547725b047078f99ee"},
 ]
 
 [package.dependencies]
@@ -1542,7 +1585,7 @@ cover = ["pytest-cov"]
 doc = ["furo", "jaraco.packaging (>=9.3)", "jaraco.tidelift (>=1.4)", "rst.linker (>=1.9)", "sphinx (>=3.5)", "sphinx-lint"]
 enabler = ["pytest-enabler (>=3.4)"]
 perf = ["ipython"]
-test = ["packaging", "pyfakefs", "pytest (>=6,!=8.1.*)", "pytest-perf (>=0.17)"]
+test = ["packaging", "pyfakefs", "pytest (>=6,!=8.1.*)", "pytest-perf (>=0.9.2)"]
 type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 
 [[package]]
@@ -1863,6 +1906,21 @@ cloudpickle = ">=3.0"
 [package.extras]
 docs = ["distributed", "lz4", "matplotlib", "numpy", "numpydoc", "pandas", "psutil", "pydata-sphinx-theme", "sphinx", "sphinx-copybutton", "sphinx-design", "sphinx-gallery", "tqdm"]
 test = ["distributed", "lz4", "memory_profiler", "numpy", "pytest", "pytest-asyncio", "pytest-cov", "pytest-run-parallel", "pytest-timeout", "threadpoolctl"]
+
+[[package]]
+name = "jsonpath-python"
+version = "1.1.6"
+description = "A lightweight and powerful JSONPath implementation for Python"
+optional = false
+python-versions = ">=3.8"
+groups = ["main"]
+files = [
+    {file = "jsonpath_python-1.1.6-py3-none-any.whl", hash = "sha256:a1c50afd8d3fbbaf47a4873bc890dcb3c15da96f5c020327977d844d8731a2d4"},
+    {file = "jsonpath_python-1.1.6.tar.gz", hash = "sha256:dded9932b4ec41fb8726e09c83afa4e6be618f938c2db287cc2a81723c639671"},
+]
+
+[package.extras]
+dev = ["poethepoet", "pytest (>=8.0)", "pytest-benchmark[histogram] (>=4.0)", "pytest-cov (>=5.0)", "ruff (>=0.3)"]
 
 [[package]]
 name = "jsonschema"
@@ -2332,40 +2390,60 @@ files = [
 
 [[package]]
 name = "litellm"
-version = "1.83.0"
+version = "1.106.2"
 description = "Library to easily interface with LLM API providers"
 optional = true
-python-versions = "<4.0,>=3.9"
+python-versions = "<3.15,>=3.10"
 groups = ["main"]
 markers = "extra == \"llm\""
 files = [
-    {file = "litellm-1.83.0-py3-none-any.whl", hash = "sha256:88c536d339248f3987571493015784671ba3f193a328e1ea6780dbebaa2094a8"},
-    {file = "litellm-1.83.0.tar.gz", hash = "sha256:860bebc76c4bb27b4cf90b4a77acd66dba25aced37e3db98750de8a1766bfb7a"},
+    {file = "litellm-1.106.2-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:bf6f13445bb59d8d02131bbc1fb57161d1ae629bec65dc66f9add4c09fb6994a"},
+    {file = "litellm-1.106.2-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:cc778d01ed65a8dd57d5211d581ec237e06df239a09c3d573ace33e0feea76c9"},
+    {file = "litellm-1.106.2-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:34bfdc26c2c075726eda59ec0675e2a8a67b6e59a03980def7ef7651b849141a"},
+    {file = "litellm-1.106.2-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:cb1a2a1e55a4a8350ae2167525dc0d06f59b078cd685fb3e0f5419f02da5420e"},
+    {file = "litellm-1.106.2-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:ce18971e2bb2aa58ef8efae1cd12da1248e1c2e5ae3cf5903bfb9d563bb34d9d"},
+    {file = "litellm-1.106.2-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:32e567ee53c812e36f79158ec280c8850973f84a9e5fdef50d31ca09306d148c"},
+    {file = "litellm-1.106.2-cp310-abi3-win_amd64.whl", hash = "sha256:836ab19110504ad7ba71d8ce73af6b9d1cf1dc6ffda2b49ebc1a51e348f754bc"},
+    {file = "litellm-1.106.2.tar.gz", hash = "sha256:9f0e770cb007c8c6e78917ad7b5c4f059f7bdc4a3606f854831780ea53fd9e2d"},
 ]
 
 [package.dependencies]
-aiohttp = ">=3.10"
-click = "*"
-fastuuid = ">=0.13.0"
-httpx = ">=0.23.0"
-importlib-metadata = ">=6.8.0"
-jinja2 = ">=3.1.2,<4.0.0"
-jsonschema = ">=4.23.0,<5.0.0"
-openai = ">=2.8.0"
-pydantic = ">=2.5.0,<3.0.0"
-python-dotenv = ">=0.2.0"
-tiktoken = ">=0.7.0"
-tokenizers = "*"
+aiohttp = ">=3.14.2,<4.0"
+boto3 = ">=1.43.1,<2.0"
+click = ">=8.0.0,<9.0"
+fastuuid = ">=0.14.0,<1.0"
+filelock = ">=3.16.1,<4.0"
+httpx = {version = ">=0.28.0,<1.0", extras = ["http2"]}
+huggingface-hub = ">=0.34.0,<2.0"
+importlib-metadata = ">=8.0.0,<9.0"
+jinja2 = ">=3.1.6,<4.0"
+jsonschema = ">=4.0.0,<5.0"
+openai = ">=2.20.0,<3.0.0"
+packaging = ">=24.0"
+pydantic = {version = ">=2.11.0,<3.0.0", markers = "python_full_version < \"3.14.0\""}
+pydantic-settings = ">=2.14.1,<3.0"
+python-dotenv = ">=1.0.0,<2.0"
+pyyaml = ">=6.0.3,<7.0"
+tiktoken = {version = ">=0.8.0,<1.0", markers = "python_full_version < \"3.14.0\""}
+tokenizers = ">=0.21.0,<1.0"
+typing-extensions = ">=4.13.0,<5.0"
 
 [package.extras]
-caching = ["diskcache (>=5.6.1,<6.0.0)"]
-extra-proxy = ["a2a-sdk (>=0.3.22,<0.4.0) ; python_version >= \"3.10\"", "azure-identity (>=1.15.0,<2.0.0) ; python_version >= \"3.9\"", "azure-keyvault-secrets (>=4.8.0,<5.0.0)", "google-cloud-iam (>=2.19.1,<3.0.0)", "google-cloud-kms (>=2.21.3,<3.0.0)", "prisma (>=0.11.0,<0.12.0)", "redisvl (>=0.4.1,<0.5.0) ; python_version >= \"3.9\" and python_version < \"3.14\"", "resend (>=0.8.0)"]
-google = ["google-cloud-aiplatform (>=1.38.0)"]
-grpc = ["grpcio (>=1.62.3,<1.68.dev0 || >1.71.0,!=1.71.1,!=1.72.0,!=1.72.1,!=1.73.0) ; python_version < \"3.14\"", "grpcio (>=1.75.0) ; python_version >= \"3.14\""]
-mlflow = ["mlflow (>3.1.4) ; python_version >= \"3.10\""]
-proxy = ["PyJWT (>=2.12.0,<3.0.0) ; python_version >= \"3.9\"", "apscheduler (>=3.10.4,<4.0.0)", "azure-identity (>=1.15.0,<2.0.0) ; python_version >= \"3.9\"", "azure-storage-blob (>=12.25.1,<13.0.0)", "backoff", "boto3 (>=1.40.76,<2.0.0)", "cryptography", "fastapi (>=0.120.1)", "fastapi-sso (>=0.16.0,<0.17.0)", "gunicorn (>=23.0.0,<24.0.0)", "litellm-enterprise (==0.1.35)", "litellm-proxy-extras (>=0.4.62,<0.5.0)", "mcp (>=1.25.0,<2.0.0) ; python_version >= \"3.10\"", "orjson (>=3.9.7,<4.0.0)", "polars (>=1.31.0,<2.0.0) ; python_version >= \"3.10\"", "pynacl (>=1.5.0,<2.0.0)", "pyroscope-io (>=0.8,<0.9) ; sys_platform != \"win32\"", "python-multipart (>=0.0.20)", "pyyaml (>=6.0.1,<7.0.0)", "rich (>=13.7.1,<14.0.0)", "rq", "soundfile (>=0.12.1,<0.13.0)", "uvicorn (>=0.32.1,<1.0.0)", "uvloop (>=0.21.0,<0.22.0) ; sys_platform != \"win32\"", "websockets (>=15.0.1,<16.0.0)"]
-semantic-router = ["semantic-router (>=0.1.12) ; python_version >= \"3.9\" and python_version < \"3.14\""]
-utils = ["numpydoc"]
+bedrock-realtime = ["aws-sdk-bedrock-runtime[awscrt] (>=0.10.0,<0.12.0) ; python_full_version >= \"3.12.0\""]
+caching = ["diskcache (>=5.6.3,<6.0)"]
+cli = ["inquirerpy (>=0.3.4,<1.0)", "keyring (>=25.6.0,<26.0)", "pyyaml (>=6.0.3,<7.0)", "requests (>=2.32.0,<3.0)", "rich (>=13.9.4,<14.0)", "tomlkit (>=0.13.3,<1.0)"]
+extra-proxy = ["a2a-sdk (>=1.1.0,<2.0)", "azure-identity (>=1.25.2,<2.0)", "azure-keyvault-secrets (>=4.10.0,<5.0)", "google-cloud-iam (>=2.19.1,<3.0)", "google-cloud-kms (>=2.24.2,<3.0)", "prisma (>=0.11.0,<1.0)", "psycopg (>=3.2,<4.0)", "psycopg-binary (>=3.2,<4.0)", "redisvl (>=0.4.1,<1.0)", "resend (>=2.23.0,<3.0)"]
+google = ["google-cloud-aiplatform (>=1.133.0,<2.0)"]
+grpc = ["grpcio (==1.78.0)"]
+mcp = ["httpx2 (>=2.5.0,<3)", "mcp (>=2.2.0,<3)", "pydantic (>=2.12.0,<3)"]
+mlflow = ["mlflow (>=3.11.1,<4.0)"]
+proxy = ["apscheduler (>=3.11.2,<4.0)", "azure-identity (>=1.25.2,<2.0)", "azure-storage-blob (>=12.28.0,<13.0)", "backoff (>=2.2.1,<3.0)", "boto3 (>=1.43.1,<2.0)", "cryptography (>=49.0.0,<51.0)", "expression (>=5.6.0,<6.0)", "fastapi (>=0.136.3,<1.0)", "fastapi-sso (>=0.19.0,<1.0)", "granian (>=2.7.4,<3.0)", "gunicorn (>=23.0.0,<24.0)", "hiredis (>=3.0.0,<4.0)", "httpx2 (>=2.5.0,<3)", "inquirerpy (>=0.3.4,<1.0)", "litellm-enterprise (==0.1.76.post1)", "litellm-proxy-extras (==0.4.108)", "mcp (>=2.2.0,<3)", "orjson (>=3.11.6,<4.0)", "polars (>=1.38.1,<2.0)", "pydantic (>=2.12.0,<3)", "pyjwt (>=2.13.0,<3.0)", "pynacl (>=1.6.2,<2.0)", "pyroscope-io (>=0.8.16,<1.0) ; sys_platform != \"win32\"", "python-multipart (>=0.0.27,<1.0)", "pyyaml (>=6.0.3,<7.0)", "restrictedpython (>=8.5,<9.0)", "rich (>=13.9.4,<14.0)", "rq (>=2.7.0,<3.0)", "soundfile (>=0.12.1,<1.0)", "starlette (>=1.0.1,<2.0)", "tomlkit (>=0.13.3,<1.0)", "uvicorn (>=0.33.0,<1.0)", "uvloop (>=0.22.1,<1.0) ; sys_platform != \"win32\"", "websockets (>=15.0.1,<16.0)"]
+proxy-runtime = ["anthropic[vertex] (>=0.84.0,<1.0)", "azure-ai-contentsafety (>=1.0.0,<2.0)", "azure-storage-file-datalake (>=12.20.0,<13.0)", "ddtrace (>=4.8.2,<5.0)", "detect-secrets (>=1.5.0,<2.0)", "google-cloud-aiplatform (>=1.133.0,<2.0)", "google-cloud-speech (>=2.40.0,<3.0)", "google-genai (>=1.37.0,<2.0)", "grpcio (==1.78.0)", "langfuse (>=4.7,<5.0)", "llm-sandbox (>=0.3.39,<1.0)", "mangum (>=0.17.0,<1.0)", "opentelemetry-api (==1.33.1)", "opentelemetry-exporter-otlp (==1.33.1)", "opentelemetry-instrumentation-fastapi (==0.54b1)", "opentelemetry-sdk (==1.33.1)", "prometheus-client (>=0.20.0,<1.0)", "pypdf (>=6.16.1,<7.0)", "sentry-sdk (>=2.21.0,<3.0)"]
+saml = ["python3-saml (>=1.16.0,<2.0)"]
+semantic-router = ["aurelio-sdk (>=0.0.19,<1.0) ; python_full_version < \"3.14.0\"", "semantic-router (>=0.1.15,<1.0) ; python_full_version < \"3.14.0\""]
+stt-nvidia-riva = ["audioread (>=3.0.1)", "numpy (>=1.26.0)", "nvidia-riva-client (>=2.15.0)", "soundfile (>=0.12.1)"]
+stt-vertex-chirp = ["google-cloud-speech (>=2.40.0,<3.0)"]
+utils = ["numpydoc (>=1.8.0,<2.0)"]
 
 [[package]]
 name = "lxml"
@@ -3466,6 +3544,24 @@ files = [
 et-xmlfile = "*"
 
 [[package]]
+name = "openrouter"
+version = "1.3.271"
+description = "Official Python Client SDK for OpenRouter."
+optional = false
+python-versions = ">=3.10"
+groups = ["main"]
+files = [
+    {file = "openrouter-1.3.271-py3-none-any.whl", hash = "sha256:565cfb4100a269504c734d5533bbea5eff564459248dae19453b89f5ee057bc9"},
+    {file = "openrouter-1.3.271.tar.gz", hash = "sha256:bf30d802f5fb10160bad8d7764ac21843d4be2efc8e603dbcfc7508826418e35"},
+]
+
+[package.dependencies]
+httpcore = ">=1.0.9"
+httpx = ">=0.28.1"
+jsonpath-python = ">=1.0.6"
+pydantic = ">=2.11.2,<3"
+
+[[package]]
 name = "orderedmultidict"
 version = "1.0.2"
 description = "Ordered Multivalue Dictionary"
@@ -4134,10 +4230,9 @@ files = [
 name = "pydantic"
 version = "2.11.10"
 description = "Data validation using Python type hints"
-optional = true
+optional = false
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"llm\""
 files = [
     {file = "pydantic-2.11.10-py3-none-any.whl", hash = "sha256:802a655709d49bd004c31e865ef37da30b540786a46bfce02333e0e24b5fe29a"},
     {file = "pydantic-2.11.10.tar.gz", hash = "sha256:dc280f0982fbda6c38fada4e476dc0a4f3aeaf9c6ad4c28df68a666ec3c61423"},
@@ -4157,10 +4252,9 @@ timezone = ["tzdata ; python_version >= \"3.9\" and platform_system == \"Windows
 name = "pydantic-core"
 version = "2.33.2"
 description = "Core functionality for Pydantic validation and serialization"
-optional = true
+optional = false
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"llm\""
 files = [
     {file = "pydantic_core-2.33.2-cp310-cp310-macosx_10_12_x86_64.whl", hash = "sha256:2b3d326aaef0c0399d9afffeb6367d5e26ddc24d351dbc9c636840ac355dc5d8"},
     {file = "pydantic_core-2.33.2-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:0e5b2671f05ba48b94cb90ce55d8bdcaaedb8ba00cc5359f6810fc918713983d"},
@@ -4265,6 +4359,32 @@ files = [
 
 [package.dependencies]
 typing-extensions = ">=4.6.0,<4.7.0 || >4.7.0"
+
+[[package]]
+name = "pydantic-settings"
+version = "2.16.4"
+description = "Settings management using Pydantic"
+optional = true
+python-versions = ">=3.11"
+groups = ["main"]
+markers = "extra == \"llm\""
+files = [
+    {file = "pydantic_settings-2.16.4-py3-none-any.whl", hash = "sha256:4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75"},
+    {file = "pydantic_settings-2.16.4.tar.gz", hash = "sha256:673acf91cd87e608bdebb9fe45796ba643714357299f9484642d5601b145b508"},
+]
+
+[package.dependencies]
+pydantic = ">=2.7.0"
+python-dotenv = ">=1.2.2"
+typing-extensions = ">=4.0.0"
+typing-inspection = ">=0.4.0"
+
+[package.extras]
+aws-secrets-manager = ["boto3 (>=1.35.0)"]
+aws-systems-manager = ["boto3 (>=1.35.0)"]
+azure-key-vault = ["azure-identity (>=1.16.0)", "azure-keyvault-secrets (>=4.8.0)"]
+gcp-secret-manager = ["google-cloud-secret-manager (>=2.23.1)"]
+yaml = ["pyyaml (>=6.0.1)"]
 
 [[package]]
 name = "pyflakes"
@@ -4401,14 +4521,14 @@ lxml = ">=2.3.2"
 
 [[package]]
 name = "python-dotenv"
-version = "0.20.0"
+version = "1.2.4"
 description = "Read key-value pairs from a .env file and set them as environment variables"
 optional = false
-python-versions = ">=3.5"
+python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "python-dotenv-0.20.0.tar.gz", hash = "sha256:b7e3b04a59693c42c36f9ab1cc2acc46fa5df8c78e178fc33a8d4cd05c8d498f"},
-    {file = "python_dotenv-0.20.0-py3-none-any.whl", hash = "sha256:d92a187be61fe482e4fd675b6d52200e7be63a12b724abbf931a40ce4fa92938"},
+    {file = "python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc"},
+    {file = "python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0"},
 ]
 
 [package.extras]
@@ -5502,72 +5622,76 @@ files = [
 
 [[package]]
 name = "sil-machine"
-version = "1.9.2"
+version = "1.9.3"
 description = "A natural language processing library that is focused on providing tools for resource-poor languages."
 optional = false
 python-versions = "<3.15,>=3.10"
 groups = ["main"]
 files = [
-    {file = "sil_machine-1.9.2-py3-none-any.whl", hash = "sha256:165e59bc2d47a59db46a1eca5cdceac3deb6cf840311ff606b2175c6d88428ee"},
-    {file = "sil_machine-1.9.2.tar.gz", hash = "sha256:9997d6be64488e49b8897821b3b6f65a9942634bb1202f8891d92c95c9b1b8db"},
+    {file = "sil_machine-1.9.3-py3-none-any.whl", hash = "sha256:a87c8959065d9114c24bf75efb6b5d842a43905ac6fd245f4242d6c579df4dee"},
+    {file = "sil_machine-1.9.3.tar.gz", hash = "sha256:40fd64ffff5559f89a8ac46f5a377d5ff5930ed406c769dc7d6c59f7c31a75ef"},
 ]
 
 [package.dependencies]
 boto3 = ">=1.19.41,<2.0"
 botocore = ">=1.35.41,<2.0"
 charset-normalizer = ">=2.1.1,<3.0"
+jsonschema = {version = ">=4.0,<5.0", optional = true, markers = "extra == \"llm\""}
 networkx = ">=3.0,<4.0"
-numpy = {version = ">=2.3.4,<3.0", markers = "python_version >= \"3.11\""}
+numpy = {version = ">=2.3.4,<3.0", markers = "python_full_version >= \"3.11.0\""}
+openrouter = {version = ">=1.3.95", optional = true, markers = "extra == \"llm\""}
 regex = ">=2021.7.6"
-sil-thot = {version = ">=3.5.2,<3.6.0", optional = true, markers = "extra == \"thot\""}
+scikit-learn = {version = ">=1.6,<2.0", optional = true, markers = "extra == \"llm\""}
+sil-thot = {version = "3.5.4", optional = true, markers = "extra == \"thot\""}
 sortedcontainers = ">=2.4,<3.0"
 urllib3 = "<2.0"
 
 [package.extras]
-huggingface = ["datasets (>=4.1,<5.0)", "sacremoses (>=0.0.53,<1)", "transformers (==4.47.1)"]
-jobs = ["clearml[s3] (>=1.13.1,<2.0)", "dynaconf (>=3.2.5,<4.0)", "eflomal (>=2.0,<3.0) ; sys_platform == \"linux\"", "json-stream (>=1.3,<2.0)", "pydantic (>=2.13.4,<3.0)"]
-sentencepiece = ["sentencepiece (>=0.2,<1.0)"]
-thot = ["sil-thot (>=3.5.2,<3.6.0)"]
+huggingface = ["datasets (>=5.0.1,<6)", "sacremoses (>=0.0.53,<1)", "transformers (==5.14.1)"]
+jobs = ["clearml[s3] (>=1.13.1,<2.0)", "dynaconf (>=3.2.5,<4.0)", "json-stream (>=1.3,<2.0)", "pydantic (>=2.13.4,<3.0)"]
+llm = ["jsonschema (>=4.0,<5.0)", "openrouter (>=1.3.95)", "scikit-learn (>=1.6,<2.0)"]
+sentencepiece = ["sentencepiece (==0.2.3)"]
+thot = ["sil-thot (==3.5.4)"]
 
 [[package]]
 name = "sil-thot"
-version = "3.5.2"
+version = "3.5.4"
 description = "A toolkit for statistical word alignment and machine translation"
 optional = false
 python-versions = "<4.0,>=3.10"
 groups = ["main"]
 files = [
-    {file = "sil_thot-3.5.2-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:ccab3398dd075ee7a479afba911c630b4bb33e9b5ec0956de03b45fcb6621435"},
-    {file = "sil_thot-3.5.2-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:f35b16aaa91259f6f9fb2203eeb7170ba82c99359a4a192e850cefc3b5cb0d5c"},
-    {file = "sil_thot-3.5.2-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f4d9c8c6cc5906be1c12eca26b099989e4de64db96e6aff68864858ec9df5c3d"},
-    {file = "sil_thot-3.5.2-cp310-cp310-win32.whl", hash = "sha256:4f3cb853ce621d4d282a2423392f29ff054e461f43c42056c45aaaa713efd16c"},
-    {file = "sil_thot-3.5.2-cp310-cp310-win_amd64.whl", hash = "sha256:696a16bef2333c4dff08b4088641dd701726ddc444655e03dcef69fad58dc03c"},
-    {file = "sil_thot-3.5.2-cp310-cp310-win_arm64.whl", hash = "sha256:7a86628b4231ad97a1e982b7f99c9246dec767323eb06bb065b7133dc259d163"},
-    {file = "sil_thot-3.5.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:8e4250e8b89da25c16d0e1af321ff696b7637984ee1132fb0a8580babe34d16c"},
-    {file = "sil_thot-3.5.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:9bf535897a0cc48c1cc9b1e6ae7907c05971575a2f49d547081e1cfa2b1eb521"},
-    {file = "sil_thot-3.5.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:297158d8062dad0e1c294c0f15eb1f17035e7fcc4b0ee90b6792950eaa5dc4e0"},
-    {file = "sil_thot-3.5.2-cp311-cp311-win32.whl", hash = "sha256:2fdbd1ebee192bb477363026bcf3a1541518cf46b25123964df7e3474103d821"},
-    {file = "sil_thot-3.5.2-cp311-cp311-win_amd64.whl", hash = "sha256:c86e1a68e0c2423571bf837985a65ab34f308917f9db443834b8f68270ed9965"},
-    {file = "sil_thot-3.5.2-cp311-cp311-win_arm64.whl", hash = "sha256:0225b2ebeacaf91e18ff7db27c6b3f21a1de8a2f4416e567cf26c007cdde09a9"},
-    {file = "sil_thot-3.5.2-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:266ae6761c71ba2c2e76c721258f914483f56646c45391547b4aa5b1f64ce8cd"},
-    {file = "sil_thot-3.5.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:2fba0ca4cf151951e1b648d424ec1ac0dd5a62bad45c1a9dfc94af6deec1585b"},
-    {file = "sil_thot-3.5.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4a69597cf1ca333e515cf298e936ecfd76ff1266894d1f42c1504149ebeacd7e"},
-    {file = "sil_thot-3.5.2-cp312-cp312-win32.whl", hash = "sha256:1c6485952ea992e53cf0a10499de1d3922468fcb152325b1aecbc40dd4514f3a"},
-    {file = "sil_thot-3.5.2-cp312-cp312-win_amd64.whl", hash = "sha256:92f48451ae6e1ee540d3294ea88c3e33d217beef661f283c11c1acd65b9c32e5"},
-    {file = "sil_thot-3.5.2-cp312-cp312-win_arm64.whl", hash = "sha256:d6b192d02a5d4d6fb7bcfc9845389b2601da8bff179fa61f375a1febcac9859f"},
-    {file = "sil_thot-3.5.2-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:be868f6835c1ec0e5aa762d441a07405304cba59355241e0b89a3b0ad563ad95"},
-    {file = "sil_thot-3.5.2-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:268b04067ace8b0927baa87583d4f88a74f260c0f7a529c5d37ba6433791b165"},
-    {file = "sil_thot-3.5.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:b9c68b22b6dc3556a12b87b79627bcaa7cbf9c78eeac11943b6781101c5eb7ca"},
-    {file = "sil_thot-3.5.2-cp313-cp313-win32.whl", hash = "sha256:1cd6603fb927996bd899091ff0fd409f29a749000aff826c67b21f03549684ba"},
-    {file = "sil_thot-3.5.2-cp313-cp313-win_amd64.whl", hash = "sha256:6fdde44c8450593f8e64fe819f20f58d71908d3e477132f705fb08f1ce64aa7d"},
-    {file = "sil_thot-3.5.2-cp313-cp313-win_arm64.whl", hash = "sha256:6dbe2848bc950baaf32455626d240da8122c3fc26baef70b3fc4dc4aa4c49f9c"},
-    {file = "sil_thot-3.5.2-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:b4c32a322698002586701e97e030636a943020d78f559e3fb87eb352d463ceb0"},
-    {file = "sil_thot-3.5.2-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:777ba0b0bbcc236e74121412e198a15bef54157a8a104f5a98da72db823458fb"},
-    {file = "sil_thot-3.5.2-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:896d1530e6a22bd48bc8ec57520b17b6e19580cefdaa4363e3a792db4af60863"},
-    {file = "sil_thot-3.5.2-cp314-cp314-win32.whl", hash = "sha256:f3a5acb021326d13cfac0b1da2da4faed27bc797f508ba0d00d46205e9e2e002"},
-    {file = "sil_thot-3.5.2-cp314-cp314-win_amd64.whl", hash = "sha256:9965ec127e50a3f98c01629c074afa1a7c62e0bd5e373bc69a8e200958a10c51"},
-    {file = "sil_thot-3.5.2-cp314-cp314-win_arm64.whl", hash = "sha256:0d56bfe498e4da7a038cabd65ada67d8da8c2390aed6d62a9f558c8a6bb5885e"},
-    {file = "sil_thot-3.5.2.tar.gz", hash = "sha256:41ce88201cba7bd5290075dba4b1881390be98cc5f7838878a5da5afb02ce970"},
+    {file = "sil_thot-3.5.4-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:64c7761f11ff030fc1e4f367ea4d0b2934ec84ecde003cd294826f30dcbd1463"},
+    {file = "sil_thot-3.5.4-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:edbe255fe6f2e7425f852ba6a2495d503f17508e7cce40a88e669b9775ea3780"},
+    {file = "sil_thot-3.5.4-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5514511d333201f8aaa4a0a005f6256c8146967bd14f3b210b851af2aedf64ed"},
+    {file = "sil_thot-3.5.4-cp310-cp310-win32.whl", hash = "sha256:3883174855f88b271e3e2814716825fa8f7c5c12c220788bc6101b0d59d6344a"},
+    {file = "sil_thot-3.5.4-cp310-cp310-win_amd64.whl", hash = "sha256:200fff928d4f7abffaa51d49a6c55c0fc238264fa8b4531746157f26c21d0659"},
+    {file = "sil_thot-3.5.4-cp310-cp310-win_arm64.whl", hash = "sha256:eb3d88f842003a44e858bcc028f2909ef43d4743ff83d771e9409328643d5d85"},
+    {file = "sil_thot-3.5.4-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:a3616cd183dc35cc5777f9c82e5a6481b568accaf6a4a45c7cfcb175975d006e"},
+    {file = "sil_thot-3.5.4-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:72ad0165b32c8578465e211cdd4ef67da79ec34ec4c2e4d6b6e56e533f9408bc"},
+    {file = "sil_thot-3.5.4-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:978a41a22d360492129cfbcdb7133b74aad3af31bcb9f38d6c3041878f7e7bd1"},
+    {file = "sil_thot-3.5.4-cp311-cp311-win32.whl", hash = "sha256:4bde2e6fc0c841f90f09aa0898e3ae58bd3a316ad04d0c587ae42c30b70538af"},
+    {file = "sil_thot-3.5.4-cp311-cp311-win_amd64.whl", hash = "sha256:2029e19bb8aea0477c4d731c3125a042a0a89dabb615b5f113e86a21d15e17b8"},
+    {file = "sil_thot-3.5.4-cp311-cp311-win_arm64.whl", hash = "sha256:69833a08dc51bafdcd4db2db9d41cc9d7e95a84f564af638a2679b37817d2af8"},
+    {file = "sil_thot-3.5.4-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:101437c091109cd0e4fee1eaf078aae6a1e6ba1f9fe86ba60621e4bb3bbbf237"},
+    {file = "sil_thot-3.5.4-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:736b3291a2dcfc99a9be7e1083f00704a22ae64bf8b4e344258fdaaae7f414f8"},
+    {file = "sil_thot-3.5.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:60e5fd337bacec5159a535698e6d74cd43358969be53e7e04ad3f844692823b2"},
+    {file = "sil_thot-3.5.4-cp312-cp312-win32.whl", hash = "sha256:63beefdbfdfee1c9a0a76da4ca75c9174a550ae5b3ca5182b563c90bd3558735"},
+    {file = "sil_thot-3.5.4-cp312-cp312-win_amd64.whl", hash = "sha256:8e87729f3bbba5dced3b23026d24c3a4d06f03e7ebd87a9387e44648b0d109f5"},
+    {file = "sil_thot-3.5.4-cp312-cp312-win_arm64.whl", hash = "sha256:aa5f879b277240a2a377bab357676fd079366d9057f2f73f140c1152205c2e31"},
+    {file = "sil_thot-3.5.4-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:0286e7c8bc9347f6528c332c3c6346dbef9bd5171932ed50c61b33a94c3a3b7c"},
+    {file = "sil_thot-3.5.4-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:1592a0b3f6b467f6ba646f24b8e1af54457a10b75e1a71327b30c9252ca5c106"},
+    {file = "sil_thot-3.5.4-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:89c0e0a17f54aa23f29ac241a81bd59e96f4d94a66df5da08c019e3694c4c8fe"},
+    {file = "sil_thot-3.5.4-cp313-cp313-win32.whl", hash = "sha256:0b6e9a3f73ae307e95a380946324439150870b8b544c3d54acada03dd16676ad"},
+    {file = "sil_thot-3.5.4-cp313-cp313-win_amd64.whl", hash = "sha256:071e92f289c99c24c55a6f91dd08819bb5b97a10d51c67419de18d125fa0ef58"},
+    {file = "sil_thot-3.5.4-cp313-cp313-win_arm64.whl", hash = "sha256:fb7a9a300655ffdd6d44a7ca1968644a50877612d61e35cf5908b8bff3da83e4"},
+    {file = "sil_thot-3.5.4-cp314-cp314-macosx_10_15_x86_64.whl", hash = "sha256:2b342b80e610cb8724314febbfd2c7e461a8cde39aa423a1608ea92e8dbc887c"},
+    {file = "sil_thot-3.5.4-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:fde5a39fc6e4911902217f0fb423c60fa890277d2dafbb106784d4618a9b8746"},
+    {file = "sil_thot-3.5.4-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e7a52a80011b4afb68de5845b95fa8212550e403a2d9ad9031430260809fe624"},
+    {file = "sil_thot-3.5.4-cp314-cp314-win32.whl", hash = "sha256:9e2c1805bc0b681c877c566dbd2c2d3da8c17d5438ebeff4177a8f526a41c784"},
+    {file = "sil_thot-3.5.4-cp314-cp314-win_amd64.whl", hash = "sha256:68113dee3d8d0769c122b34f1b393bb0506bfec693a6e218f8aef7758fb9efbc"},
+    {file = "sil_thot-3.5.4-cp314-cp314-win_arm64.whl", hash = "sha256:cb349262dd4fc0e2b914168ff9c7c0b556a02bdc99b02b3bc7508fd987cc4c55"},
+    {file = "sil_thot-3.5.4.tar.gz", hash = "sha256:d394445298e31fc467280abf753021bd33be19b807bebb5cf5e46152d2ed595f"},
 ]
 
 [package.extras]
@@ -6077,10 +6201,9 @@ files = [
 name = "typing-inspection"
 version = "0.4.2"
 description = "Runtime typing introspection tools"
-optional = true
+optional = false
 python-versions = ">=3.9"
 groups = ["main"]
-markers = "extra == \"llm\""
 files = [
     {file = "typing_inspection-0.4.2-py3-none-any.whl", hash = "sha256:4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7"},
     {file = "typing_inspection-0.4.2.tar.gz", hash = "sha256:ba561c48a67c5958007083d386c3295464928b01faa735ab8547c5692e87f464"},
@@ -6568,4 +6691,4 @@ llm = ["bitsandbytes", "litellm", "rank-bm25", "sentence-transformers"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.13"
-content-hash = "380dd639d3af79a096530e707d1d8c9c144bacb86ec3b3f76d43b424a9d788d7"
+content-hash = "c846e07ad43a4dd587f551b09846c77a4e6912cfbe794a93f7097dde160d9d33"

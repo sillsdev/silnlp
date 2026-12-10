@@ -1,13 +1,19 @@
 import csv
 import json
 import math
+import shutil
 from pathlib import Path
-from typing import Dict, List
+from typing import Callable, Dict, List
 
 import pytest
+import yaml
 
+from silnlp.common.environment import SilNlpEnv
+from silnlp.common.posteditor import PosteditConfig
 from silnlp.nmt import test as nmt_test
+from silnlp.nmt.config import Config
 from silnlp.nmt.config_utils import load_config
+from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
 from tests.smoke_tests.mock_pretrained_model import (
     FixedTranslationPreTrainedModelProviderFactory,
     mock_sequence_log_prob,
@@ -28,6 +34,8 @@ EXPERIMENT_NAME = "test_test"
 # that the test step creates.
 TEST_SIZE = 8
 CHECKPOINT_STEP = 2
+
+PASSAGE_CONSISTENCY = {"passage_consistency": True}
 
 
 def test_test_scores_the_last_checkpoint():
@@ -95,6 +103,223 @@ def test_test_scores_confidence_only_for_beam_search_drafts():
         assert not (exp_dir / f"linregress.{CHECKPOINT_STEP}.{draft_index}.json").exists()
 
     delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+
+
+def test_test_scores_postedited_drafts_beside_the_raw_drafts():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+    config = load_config(EXPERIMENT_NAME, environment)
+    model = create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory())
+    postedit_config = PosteditConfig(PASSAGE_CONSISTENCY)
+    client = MockLlmCompletionClient()
+
+    nmt_test.test(
+        config=config,
+        last=True,
+        by_book=True,
+        scorers={"bleu"},
+        model=model,
+        postedit_config=postedit_config,
+        completion_client_factory=MockOpenRouterClientFactory(client),
+    )
+
+    scores = read_scores(exp_dir / f"scores-{CHECKPOINT_STEP}.csv")
+    overall_scores = [score for score in scores if score["book"] == "ALL"]
+    assert [score["options"] for score in overall_scores] == ["", postedit_config.get_options_label()]
+    postedited_predictions = read_lines(exp_dir / postedited_detok_predictions_file_name(postedit_config))
+    assert postedited_predictions == [client.postedit] * TEST_SIZE
+    assert client.closed
+
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+
+
+def test_test_does_not_postedit_the_same_predictions_twice():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+    config = load_config(EXPERIMENT_NAME, environment)
+    model = create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory())
+    postedit_config = PosteditConfig(PASSAGE_CONSISTENCY)
+    nmt_test.test(
+        config=config,
+        last=True,
+        model=model,
+        postedit_config=postedit_config,
+        completion_client_factory=MockOpenRouterClientFactory(MockLlmCompletionClient()),
+    )
+    client = MockLlmCompletionClient()
+
+    nmt_test.test(
+        config=config,
+        last=True,
+        model=model,
+        postedit_config=postedit_config,
+        completion_client_factory=MockOpenRouterClientFactory(client),
+    )
+
+    assert client.requests == []
+
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+
+
+def test_the_verses_around_a_test_verse_come_from_the_source_text(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(environment, lambda config: None)
+    config = load_config(EXPERIMENT_NAME, environment)
+    training_source = "We love, because He first loved us."
+    training_target = "Nosotros amamos, porque Él nos amó primero."
+    untrained_source = "And this commandment we have from Him: that the one who loves God must also love his brother."
+    write_source_extract(config, {"1JN 4:19": training_source, "1JN 4:21": untrained_source})
+    write_lines(exp_dir / config.train_vref_filename(), ["1JN 4:19"])
+    write_lines(exp_dir / config.train_src_detok_filename(), [training_source])
+    write_lines(exp_dir / config.train_trg_detok_filename(), [training_target])
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    passage_context = prompt_for_test_verse(config, client, "1JN 4:20").split("<passage_context>")[-1]
+    assert (
+        f'<verse offset="-1">\n    <source lang="English">{training_source}</source>\n'
+        f'    <target lang="Spanish">{training_target}</target>'
+    ) in passage_context
+    assert (
+        f'<verse offset="1">\n    <source lang="English">{untrained_source}</source>\n'
+        '    <target lang="Spanish" status="not_available"/>'
+    ) in passage_context
+
+
+def test_a_range_in_the_source_text_is_one_verse_of_context(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    copy_experiment(environment, lambda config: None)
+    config = load_config(EXPERIMENT_NAME, environment)
+    range_source = (
+        "for whenever our heart condemns us, God is greater than our heart, and he knows everything. Beloved, if our "
+        "heart does not condemn us, we have confidence before God;"
+    )
+    write_source_extract(config, {"1JN 3:20": range_source, "1JN 3:21": "<range>"})
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    passage_context = prompt_for_test_verse(config, client, "1JN 3:19").split("<passage_context>")[-1]
+    assert f'<verse offset="1">\n    <source lang="English">{range_source}</source>' in passage_context
+    assert passage_context.count(range_source) == 1
+
+
+def test_training_terms_are_not_postediting_examples(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(environment, lambda config: None)
+    config = load_config(EXPERIMENT_NAME, environment)
+    verse_target = "Nosotros amamos, porque Él nos amó primero."
+    term_target = "Belén"
+    # Terms have no vref, and the vref file has two lines for each of them
+    write_lines(exp_dir / config.train_vref_filename(), ["1JN 4:19", "", ""])
+    write_lines(exp_dir / config.train_src_detok_filename(), ["We love, because He first loved us.", "Bethlehem"])
+    write_lines(exp_dir / config.train_trg_detok_filename(), [verse_target, term_target])
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    prompts = [messages[-1]["content"] for messages in client.requests]
+    assert any(verse_target in prompt for prompt in prompts)
+    assert not any(term_target in prompt for prompt in prompts)
+
+
+def test_postediting_an_experiment_with_a_second_corpus_pair_is_skipped(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(
+        environment,
+        lambda config: config["data"]["corpus_pairs"].append(
+            {"src": "en-WEB", "trg": "es-LBLA", "corpus_books": "1JN", "test_size": 0, "val_size": 0}
+        ),
+    )
+
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    check_only_raw_drafts_were_scored(exp_dir, client)
+
+
+def test_postediting_a_corpus_pair_with_two_source_projects_is_skipped(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(
+        environment,
+        lambda config: config["data"]["corpus_pairs"][0].update(
+            {"src": ["en-BSB", "en-WEB"], "mapping": "many_to_many"}
+        ),
+    )
+
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    check_only_raw_drafts_were_scored(exp_dir, client)
+
+
+def test_postediting_an_experiment_with_mirror_set_is_skipped(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(environment, lambda config: config["data"].update({"mirror": True}))
+
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    check_only_raw_drafts_were_scored(exp_dir, client)
+
+
+def copy_experiment(environment: SilNlpEnv, change_config: Callable[[dict], None]) -> Path:
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    shutil.copytree(
+        set_up_environment().get_mt_exp_dir(EXPERIMENT_NAME),
+        exp_dir,
+        ignore=shutil.ignore_patterns(*TEST_OUTPUT_PATTERNS),
+    )
+    config_path = exp_dir / "config.yml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    change_config(config)
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return exp_dir
+
+
+def run_test_step_with_passage_consistency(environment: SilNlpEnv, client: MockLlmCompletionClient) -> None:
+    config = load_config(EXPERIMENT_NAME, environment)
+    nmt_test.test(
+        config=config,
+        last=True,
+        model=create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory()),
+        postedit_config=PosteditConfig(PASSAGE_CONSISTENCY),
+        completion_client_factory=MockOpenRouterClientFactory(client),
+    )
+
+
+def write_lines(path: Path, lines: List[str]) -> None:
+    path.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+
+
+def write_source_extract(config: Config, verses: Dict[str, str]) -> None:
+    source_file = config.corpus_pairs[0].src_files[0]
+    vrefs = read_lines(source_file.environment.assets_dir / "vref.txt")
+    source_file.path.parent.mkdir(parents=True, exist_ok=True)
+    write_lines(source_file.path, [verses.get(vref, "") for vref in vrefs])
+
+
+def prompt_for_test_verse(config: Config, client: MockLlmCompletionClient, vref: str) -> str:
+    isos = (config.default_test_src_iso, config.default_test_trg_iso)
+    vrefs = read_lines(config.exp_dir / config.test_vref_filename(*isos))
+    source = read_lines(config.exp_dir / config.test_src_detok_filename(*isos))[vrefs.index(vref)]
+    return next(messages[-1]["content"] for messages in client.requests if messages[-1]["content"].endswith(source))
+
+
+def check_only_raw_drafts_were_scored(exp_dir: Path, client: MockLlmCompletionClient):
+    scores = read_scores(exp_dir / f"scores-{CHECKPOINT_STEP}.csv")
+    assert {score["options"] for score in scores} == {""}
+    assert client.requests == []
+
+
+def postedited_detok_predictions_file_name(postedit_config: PosteditConfig) -> str:
+    return f"test.trg-predictions{postedit_config.get_postedit_suffix()}.detok.txt.{CHECKPOINT_STEP}"
 
 
 def check_last_checkpoint_was_used(

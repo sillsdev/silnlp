@@ -2,6 +2,7 @@ import json
 import math
 import re
 import time
+from dataclasses import replace
 from email.utils import formatdate
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -11,6 +12,7 @@ import pytest
 import yaml
 
 import silnlp.nmt.test as test_step
+from silnlp.common.draft_options import DraftOptions, DraftVariant
 from silnlp.common.environment import SilNlpEnv
 from silnlp.nmt.config import Language
 from silnlp.nmt.config_utils import is_local_llm_config, is_remote_llm_config, load_config
@@ -58,6 +60,7 @@ from silnlp.nmt.remote_llm_config import (
 )
 from silnlp.nmt.translate import DryRunTranslator, TranslationTask
 from silnlp.nmt.usage_estimate import LiteLLMPriceList, RequestCostEstimator, PriceList, RequestEstimate, UsageEstimator
+from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
 
 EN = Language("en", "English")
 ES = Language("es", "Spanish")
@@ -3394,6 +3397,27 @@ def test_a_dry_run_translation_of_a_usfm_file_writes_nothing(tmp_path: Path):
     assert not (exp_dir / "out.SFM").exists()
     assert not (exp_dir / "out.txt").exists()
     assert client.calls == []
+
+
+def test_a_dry_run_translation_with_postediting_makes_no_postedit_requests(tmp_path: Path):
+    exp_dir = write_experiment(tmp_path)
+    (exp_dir / "source.SFM").write_text("\\id MAT\n\\c 1\n\\v 1 one\n\\v 2 two\n", encoding="utf-8")
+    client = ScriptedClient(lambda messages: "hola")
+    postedit_client = MockLlmCompletionClient()
+    translation_task = replace(
+        dry_run_translation_task(tmp_path, client),
+        completion_client_factory=MockOpenRouterClientFactory(postedit_client),
+    )
+    environment = SilNlpEnv.create_environment_with_mt_experiments_dir(tmp_path)
+    passage_consistency = {"passage_consistency": True}
+
+    translation_task.translate_files(
+        "source.SFM", "out.SFM", "en", "es", draft_options=DraftOptions([passage_consistency], environment)
+    )
+
+    postedit_suffix = DraftVariant.from_options(passage_consistency, environment).get_draft_suffix()
+    assert not (exp_dir / f"out{postedit_suffix}.SFM").exists()
+    assert postedit_client.requests == []
 
 
 def test_a_dry_run_translation_of_a_docx_file_writes_nothing(tmp_path: Path):

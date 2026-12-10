@@ -1,6 +1,7 @@
 import argparse
 import csv
 import logging
+import os
 import random
 from contextlib import ExitStack
 from io import StringIO
@@ -14,12 +15,15 @@ from scipy.stats import gmean
 
 from ..common.environment import SilNlpEnv
 from ..common.linear_regression import perform_enhanced_linear_regression
+from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
 from ..common.translator import CONFIDENCE_SUFFIX, TestConfidenceFile
 from ..common.utils import get_git_revision_hash
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import CheckpointType, Config, NMTModel, find_all_checkpoints
 from .config_utils import load_config
-from .tokenizer import Tokenizer
+from .postedit_experiment_data import PosteditExperimentData
+from .predictions_posteditor import PredictionsPosteditor
+from .tokenizer import NullTokenizer, Tokenizer
 
 LOGGER = logging.getLogger((__package__ or "") + ".test")
 
@@ -65,6 +69,7 @@ class PairScore:
         projects: Set[str],
         other_scores: Dict[str, Optional[float]] = {},
         draft_index: int = 1,
+        options: str = "",
     ) -> None:
         self.src_iso = src_iso
         self.trg_iso = trg_iso
@@ -75,10 +80,11 @@ class PairScore:
         self.other_scores = other_scores
         self.book = book
         self.draft_index = draft_index
+        self.options = options
 
     def writeHeader(self, file: TextIO) -> None:
         header = (
-            "book,draft_index,src_iso,trg_iso,num_refs,references,sent_len"
+            "book,draft_index,options,src_iso,trg_iso,num_refs,references,sent_len"
             + (
                 ",BLEU,BLEU_1gram_prec,BLEU_2gram_prec,BLEU_3gram_prec,BLEU_4gram_prec,BLEU_brevity_penalty,BLEU_total_sys_len,BLEU_total_ref_len"
                 if self.bleu is not None
@@ -92,7 +98,7 @@ class PairScore:
 
     def write(self, file: TextIO) -> None:
         file.write(
-            f"{self.book},{self.draft_index},{self.src_iso},{self.trg_iso},"
+            f"{self.book},{self.draft_index},{self.options},{self.src_iso},{self.trg_iso},"
             f"{self.num_refs},{self.refs},{self.sent_len:d}"
         )
         if self.bleu is not None:
@@ -124,6 +130,7 @@ def score_pair(
     ref_projects: Set[str],
     draft_index: int = 1,
     linregress_file_name: Optional[str] = None,
+    options: str = "",
 ) -> PairScore:
     bleu_score = None
     if "bleu" in scorers:
@@ -238,7 +245,9 @@ def score_pair(
             linregress_file_name,
         )
 
-    return PairScore(book, src_iso, trg_iso, bleu_score, len(pair_sys), ref_projects, other_scores, draft_index)
+    return PairScore(
+        book, src_iso, trg_iso, bleu_score, len(pair_sys), ref_projects, other_scores, draft_index, options
+    )
 
 
 def write_pair_verse_scores(
@@ -388,6 +397,7 @@ def score_individual_books(
     config: Config,
     ref_projects: Set[str],
     draft_index: int,
+    options: str,
 ):
     overall_sys: List[str] = []
     book_scores: List[PairScore] = []
@@ -410,6 +420,7 @@ def score_individual_books(
                 config,
                 ref_projects,
                 draft_index,
+                options=options,
             )
         )
     return book_scores
@@ -570,6 +581,7 @@ def test_checkpoint(
     books: Dict[int, List[int]],
     produce_multiple_translations: bool = False,
     save_confidences: bool = False,
+    predictions_posteditor: Optional[PredictionsPosteditor] = None,
 ) -> List[PairScore]:
     config.set_seed()
     vref_file_names: List[str] = []
@@ -670,11 +682,43 @@ def test_checkpoint(
                 )
                 confidence_files[i] = None
 
+    pair_isos: List[Tuple[str, str]] = []
+    for features_file_name in source_file_names:
+        if features_file_name == "test.src.txt":
+            pair_isos.append((config.default_test_src_iso, config.default_test_trg_iso))
+        else:
+            parts = features_file_name.split(".")
+            pair_isos.append((parts[1], parts[2]))
+
+    num_raw_files = len(translation_file_names)
+    options_labels = [""] * num_raw_files
+    scoring_tokenizers: List[Tokenizer] = [tokenizer] * num_raw_files
+    if predictions_posteditor is not None:
+        LOGGER.info(f"Post-editing {checkpoint_name}")
+        random_state = random.getstate()
+        predictions_posteditor.postedit(translation_file_names, vref_file_names, pair_isos, books, force_infer)
+        # The raw drafts must be scored against the same randomly chosen references with or without postediting
+        random.setstate(random_state)
+        vref_file_names *= 2
+        source_file_names *= 2
+        refs_patterns *= 2
+        draft_indices *= 2
+        pair_isos *= 2
+        translation_file_names += [predictions_posteditor.postedited_file_name(n) for n in translation_file_names]
+        translation_detok_file_names += [
+            predictions_posteditor.postedited_file_name(n) for n in translation_detok_file_names
+        ]
+        confidence_files += [None] * num_raw_files
+        options_labels += [predictions_posteditor.options_label()] * num_raw_files
+        # Postedited predictions are plain text, where raw predictions can be tokenized
+        scoring_tokenizers += [NullTokenizer()] * num_raw_files
+
     LOGGER.info(f"Scoring {checkpoint_name}")
     scores: List[PairScore] = []
-    overall_sys: List[str] = []
-    overall_refs: List[List[str]] = []
-    for (
+    overall_sys_by_options: Dict[str, List[str]] = {}
+    overall_refs_by_options: Dict[str, List[List[str]]] = {}
+    random_states: List[tuple] = []
+    for file_index, (
         vref_file_name,
         features_file_name,
         predictions_file_name,
@@ -682,29 +726,36 @@ def test_checkpoint(
         predictions_detok_file_name,
         confidence_file,
         draft_index,
-    ) in zip(
-        vref_file_names,
-        source_file_names,
-        translation_file_names,
-        refs_patterns,
-        translation_detok_file_names,
-        confidence_files,
-        draft_indices,
+        (src_iso, trg_iso),
+        options,
+        scoring_tokenizer,
+    ) in enumerate(
+        zip(
+            vref_file_names,
+            source_file_names,
+            translation_file_names,
+            refs_patterns,
+            translation_detok_file_names,
+            confidence_files,
+            draft_indices,
+            pair_isos,
+            options_labels,
+            scoring_tokenizers,
+        )
     ):
-        src_iso = config.default_test_src_iso
-        trg_iso = config.default_test_trg_iso
+        # A postedited draft must be scored against the same randomly chosen references as its raw draft
+        if file_index < num_raw_files:
+            random_states.append(random.getstate())
+        else:
+            random.setstate(random_states[file_index - num_raw_files])
         split_by_pair = features_file_name != "test.src.txt"
-        if split_by_pair:
-            parts = features_file_name.split(".")
-            src_iso = parts[1]
-            trg_iso = parts[2]
 
         linregress_file_name = get_linregress_file_name(
             step_token, split_by_pair, src_iso, trg_iso, produce_multiple_translations, draft_index
         )
 
         pair_sys, pair_refs, pair_confs, book_dict = load_test_data(
-            tokenizer,
+            scoring_tokenizer,
             vref_file_name,
             predictions_file_name,
             confidence_file,
@@ -716,6 +767,8 @@ def test_checkpoint(
             by_book,
         )
 
+        overall_sys = overall_sys_by_options.setdefault(options, [])
+        overall_refs = overall_refs_by_options.setdefault(options, [])
         start_index = len(overall_sys)
         overall_sys.extend(pair_sys)
         for i, ref in enumerate(pair_refs):
@@ -740,6 +793,7 @@ def test_checkpoint(
                 ref_projects,
                 draft_index,
                 linregress_file_name=linregress_file_name,
+                options=options,
             )
         )
 
@@ -754,13 +808,15 @@ def test_checkpoint(
                     config,
                     ref_projects,
                     draft_index,
+                    options,
                 )
                 scores.extend(book_scores)
             else:
                 LOGGER.error("Error: book_dict did not load correctly. Not scoring individual books.")
     if len(config.test_src_isos) > 1 or len(config.test_trg_isos) > 1:
-        bleu = sacrebleu.corpus_bleu(overall_sys, overall_refs, lowercase=True)
-        scores.append(PairScore("ALL", "ALL", "ALL", bleu, len(overall_sys), ref_projects))
+        for options, overall_sys in overall_sys_by_options.items():
+            bleu = sacrebleu.corpus_bleu(overall_sys, overall_refs_by_options[options], lowercase=True)
+            scores.append(PairScore("ALL", "ALL", "ALL", bleu, len(overall_sys), ref_projects, options=options))
 
     scores_file_root = f"scores-{suffix_str}"
     if len(ref_projects) > 0:
@@ -790,6 +846,8 @@ def test(
     save_confidences: bool = False,
     clearml_queue: Optional[str] = None,
     model: Optional[NMTModel] = None,
+    postedit_config: PosteditConfig = PosteditConfig({}),
+    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None),
 ):
     if not any(config.exp_dir.glob("test*.src.txt")):
         LOGGER.info("No test dataset.")
@@ -810,6 +868,17 @@ def test(
         model = config.create_model(clearml_queue=clearml_queue)
     if force_infer:
         model.discard_saved_inference()
+    predictions_posteditor: Optional[PredictionsPosteditor] = None
+    if postedit_config.is_posteditor_required():
+        if PosteditExperimentData(config).is_supported():
+            predictions_posteditor = PredictionsPosteditor(
+                config, tokenizer, postedit_config, completion_client_factory
+            )
+        else:
+            LOGGER.warning(
+                "Skipping post-editing, which only supports experiments with one Scripture corpus pair, of one source "
+                "project and one target project, and without mirror set, for now."
+            )
     results: Dict[int, List[PairScore]] = {}
     step: int
     if checkpoint is not None:
@@ -827,6 +896,7 @@ def test(
             books_nums,
             produce_multiple_translations,
             save_confidences,
+            predictions_posteditor,
         )
 
     if all_checkpoints:
@@ -848,6 +918,7 @@ def test(
                     books_nums,
                     produce_multiple_translations,
                     save_confidences,
+                    predictions_posteditor,
                 )
 
     if avg:
@@ -866,6 +937,7 @@ def test(
                 books_nums,
                 produce_multiple_translations,
                 save_confidences,
+                predictions_posteditor,
             )
         except ValueError:
             LOGGER.warning("No average checkpoint available.")
@@ -888,6 +960,7 @@ def test(
                 books_nums,
                 produce_multiple_translations,
                 save_confidences,
+                predictions_posteditor,
             )
 
     if last or (not best and checkpoint is None and not avg and config.model_dir.exists()):
@@ -906,6 +979,7 @@ def test(
                 books_nums,
                 produce_multiple_translations,
                 save_confidences,
+                predictions_posteditor,
             )
 
     if not config.model_dir.exists():
@@ -922,6 +996,7 @@ def test(
             books_nums,
             produce_multiple_translations,
             save_confidences,
+            predictions_posteditor,
         )
 
     if not model.produces_translations():
@@ -940,7 +1015,7 @@ def test(
             checkpoint_name = f"checkpoint {step}"
         books_str = "ALL" if len(books_nums) == 0 else ", ".join(sorted(str(num) for num in books_nums.keys()))
         LOGGER.info(f"Test results for {checkpoint_name} ({num_refs} reference(s), books: {books_str})")
-        header = "book,draft_index,src_iso,trg_iso,num_refs,references,sent_len"
+        header = "book,draft_index,options,src_iso,trg_iso,num_refs,references,sent_len"
         if len(results[step]) > 0:
             pair_score = results[step][0]
             header += (
@@ -997,6 +1072,13 @@ def main() -> None:
         default=False,
         action="store_true",
         help="Generate file with verse confidences.",
+    )
+    parser.add_argument(
+        "--passage-consistency",
+        default=False,
+        action="store_true",
+        help="Also post-edit each draft with an LLM for consistency with neighbouring verses, and score it in the "
+        + "same scores file. LLM settings are read from infer.posteditor in config.yml.",
     )
     parser.add_argument(
         "--clearml-queue",
@@ -1056,6 +1138,8 @@ def main() -> None:
         save_confidences=args.save_confidences,
         clearml_queue=args.clearml_queue,
         model=dry_run_model,
+        postedit_config=PosteditConfig({"passage_consistency": args.passage_consistency}),
+        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
     )
     if dry_run_model is not None:
         dry_run_model.report_estimate()

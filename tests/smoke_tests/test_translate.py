@@ -1,13 +1,17 @@
 import math
+import shutil
 from pathlib import Path
 from typing import Dict, List
 
 import pytest
+import yaml
 
+from silnlp.common.draft_options import DraftOptions, DraftVariant
 from silnlp.common.environment import SilNlpEnv
-from silnlp.common.postprocessor import PostprocessConfig, PostprocessHandler
+from silnlp.common.posteditor import OpenRouterClientFactory
 from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.translate import TranslationTask
+from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
 from tests.smoke_tests.mock_pretrained_model import (
     FixedTranslationPreTrainedModelProviderFactory,
     mock_sequence_log_prob,
@@ -35,6 +39,7 @@ SOURCE_USFM_FILE_NAME = "input_book.SFM"
 
 PARAGRAPHS_MOVED_REMARK = "Paragraph break positions were moved to the end of the verse."
 PARAGRAPHS_PLACED_REMARK = "Paragraph break positions were preserved."
+POST_EDIT_REMARK = "The Passage Consistency option has been applied."
 
 
 def test_translate_book():
@@ -53,7 +58,7 @@ def test_translate_book():
         trg_project=None,
         trg_iso=None,
         save_confidences=True,
-        postprocess_handler=None,
+        draft_options=None,
         vref=True,
     )
 
@@ -80,7 +85,7 @@ def test_translate_text_file():
         src_iso=None,
         trg_iso=None,
         save_confidences=True,
-        postprocess_handler=None,
+        draft_options=None,
     )
 
     check_last_checkpoint_was_used(model_provider_factory, exp_dir)
@@ -97,23 +102,23 @@ def test_translate_usfm_file():
 
     model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
     translation_task = create_translation_task(environment, model_provider_factory)
+    place = {"paragraph_behavior": "place"}
 
     # Placing the paragraph markers aligns the draft together with the experiment's training data
-    place_markers_config = PostprocessConfig({"paragraph_behavior": "place"}, environment)
     translation_task.translate_files(
         src=SOURCE_USFM_FILE_NAME,
         trg=None,
         src_iso=None,
         trg_iso=None,
         save_confidences=True,
-        postprocess_handler=PostprocessHandler([place_markers_config], environment=environment),
+        draft_options=DraftOptions([place], environment),
     )
 
     check_last_checkpoint_was_used(model_provider_factory, exp_dir)
     draft_path = get_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
     num_verses = check_usfm_file_draft(draft_path, PARAGRAPHS_MOVED_REMARK, model_provider_factory.translation)
     check_usfm_file_draft(
-        draft_path.with_stem(draft_path.stem + place_markers_config.get_postprocess_suffix()),
+        variant_draft_path(draft_path, place, environment),
         PARAGRAPHS_PLACED_REMARK,
         model_provider_factory.translation,
     )
@@ -122,8 +127,103 @@ def test_translate_usfm_file():
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
 
 
+def test_each_option_is_written_as_its_own_draft():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+    model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
+    client = MockLlmCompletionClient()
+    translation_task = create_translation_task(environment, model_provider_factory, MockOpenRouterClientFactory(client))
+    place = {"paragraph_behavior": "place"}
+    passage_consistency = {"passage_consistency": True}
+    placed_passage_consistency = {**place, **passage_consistency}
+
+    translation_task.translate_files(
+        src=SOURCE_USFM_FILE_NAME,
+        trg=None,
+        src_iso=None,
+        trg_iso=None,
+        save_confidences=True,
+        draft_options=DraftOptions([place, placed_passage_consistency, passage_consistency], environment),
+    )
+
+    draft_path = get_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
+    num_verses = check_usfm_file_draft(draft_path, PARAGRAPHS_MOVED_REMARK, model_provider_factory.translation)
+    check_usfm_confidences(draft_path, num_verses)
+    check_usfm_file_draft(
+        variant_draft_path(draft_path, place, environment), PARAGRAPHS_PLACED_REMARK, model_provider_factory.translation
+    )
+    postedited_path = variant_draft_path(draft_path, placed_passage_consistency, environment)
+    num_postedited_verses = check_usfm_file_draft(
+        postedited_path, f"{POST_EDIT_REMARK} {PARAGRAPHS_PLACED_REMARK}", client.postedit
+    )
+    assert num_postedited_verses == num_verses
+    assert not postedited_path.with_suffix(".SFM.confidences.tsv").exists()
+    check_usfm_file_draft(
+        variant_draft_path(draft_path, passage_consistency, environment),
+        f"{POST_EDIT_REMARK} {PARAGRAPHS_MOVED_REMARK}",
+        client.postedit,
+    )
+    assert sorted(path.name for path in draft_path.parent.glob("*.SFM")) == [
+        "input_book-c.SFM",
+        "input_book-c_p.SFM",
+        "input_book.SFM",
+        "input_book_p.SFM",
+    ]
+
+    # The -c and -c_p drafts share one postediting run
+    assert len(client.requests) == num_verses
+    # 3JN 1:2 is a training verse, so the verses next to it show its target as context
+    passages = [messages[-1]["content"].split("<passage_context>")[-1] for messages in client.requests]
+    assert any("Amado, ruego que seas prosperado" in passage for passage in passages)
+    assert client.closed
+
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+
+def test_posteditor_settings_are_read_from_the_infer_section(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_experiments_dir(tmp_path)
+    # A copy, so that changing its config.yml leaves the shared experiment untouched
+    exp_dir = copy_experiment(tmp_path)
+    config_path = exp_dir / "config.yml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    config["infer"]["posteditor"] = {"target_language": "Bana"}
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    client = MockLlmCompletionClient()
+    translation_task = create_translation_task(
+        environment, FixedTranslationPreTrainedModelProviderFactory(), MockOpenRouterClientFactory(client)
+    )
+
+    translation_task.translate_files(
+        src=SOURCE_USFM_FILE_NAME,
+        trg=None,
+        src_iso=None,
+        trg_iso=None,
+        draft_options=DraftOptions([{"passage_consistency": True}], environment),
+    )
+
+    assert "from English to Bana" in client.requests[0][0]["content"]
+
+
+def variant_draft_path(draft_path: Path, options: dict, environment: SilNlpEnv) -> Path:
+    return draft_path.with_stem(draft_path.stem + DraftVariant.from_options(options, environment).get_draft_suffix())
+
+
+def copy_experiment(mt_experiments_dir: Path) -> Path:
+    exp_dir = mt_experiments_dir / EXPERIMENT_NAME
+    shutil.copytree(
+        set_up_environment().get_mt_exp_dir(EXPERIMENT_NAME),
+        exp_dir,
+        ignore=shutil.ignore_patterns(*TRANSLATE_OUTPUT_PATTERNS),
+    )
+    return exp_dir
+
+
 def create_translation_task(
-    environment: SilNlpEnv, model_provider_factory: FixedTranslationPreTrainedModelProviderFactory
+    environment: SilNlpEnv,
+    model_provider_factory: FixedTranslationPreTrainedModelProviderFactory,
+    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(api_key=None),
 ) -> TranslationTask:
     # The translation task seeds the config and resolves the checkpoint itself
     config = load_config(EXPERIMENT_NAME, environment)
@@ -132,6 +232,7 @@ def create_translation_task(
         checkpoint="last",
         model=create_model_with_mock_pretrained_model(config, model_provider_factory),
         environment=environment,
+        completion_client_factory=completion_client_factory,
     )
 
 

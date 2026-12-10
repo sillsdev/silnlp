@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Set
 from attr import dataclass
 from machine.corpora import ScriptureRef, TextRow, UsfmFileText, UsfmStylesheet, UsfmTextType
 
+from .posteditor import DraftPosteditor
 from .postprocessor import PostprocessHandler
 from .utils import NLTKSentenceTokenizer, add_tags_to_sentence
 
@@ -310,6 +311,19 @@ class TranslatedTextRowCollection:
             source_train_rows,
             target_train_rows
         )
+
+    def postedit(self, posteditor: DraftPosteditor) -> "TranslatedTextRowCollection":
+        verse_refs = [r.ref.verse_ref if r.ref.is_verse else None for r in self._rows]
+        sources = [r.text for r in self._rows]
+        postedited_drafts = [
+            posteditor.postedit(verse_refs, sources, draft.get_all_translations())
+            for draft in self.get_translated_drafts()
+        ]
+        rows = []
+        for i, row in enumerate(self._rows):
+            translations = [SentenceTranslation(draft[i], [], [], None) for draft in postedited_drafts]
+            rows.append(TranslatedTextRow(row.ref, row.text, SentenceTranslationGroup(translations)))
+        return TranslatedTextRowCollection(rows)
 
     def get_scripture_refs(self) -> List[ScriptureRef]:
         return [r.ref for r in self._rows]

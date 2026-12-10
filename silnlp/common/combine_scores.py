@@ -15,6 +15,7 @@ CURRENT_STYLE_COLUMNS = [
     "Steps",
     "book",
     "draft_index",
+    "options",
     "src_iso",
     "trg_iso",
     "num_refs",
@@ -76,7 +77,7 @@ NUMERIC_COLUMNS = [
 ]
 
 # Columns that should be treated as free text.
-STRING_COLUMNS = ["Series", "Experiment", "Steps", "book", "src_iso", "trg_iso", "references"]
+STRING_COLUMNS = ["Series", "Experiment", "Steps", "book", "options", "src_iso", "trg_iso", "references"]
 
 
 def check_for_lock_file(folder: Path, filename: str, file_type: str) -> None:
@@ -139,6 +140,9 @@ def load_scores(folder: Path) -> pd.DataFrame:
 
 def clean_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     cleaned_df = df.copy()
+
+    if "options" in cleaned_df.columns:
+        cleaned_df["options"] = cleaned_df["options"].fillna("")
 
     # Strip string columns BEFORE any value comparison so whitespace-padded values
     # (e.g. " ALL") are matched correctly by the filter below.
