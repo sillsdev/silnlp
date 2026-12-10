@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
 from iso639 import Lang
 from iso639.exceptions import InvalidLanguageValue
@@ -16,7 +16,7 @@ from machine.translation.llm import (
 )
 from tqdm import tqdm
 
-from .context_verses import ContextVerseFinder, TrainingCorpus
+from .context_verses import ContextVerseFinder, SourceVerse, TrainingCorpus
 from .utils import merge_dict
 
 LOGGER = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ class PosteditorFactory:
         src_iso: str,
         trg_iso: str,
         training_corpus: TrainingCorpus,
-        source_verses: Sequence[Tuple[VerseRef, str]],
+        source_verses: Sequence[SourceVerse],
     ) -> DraftPosteditor:
         example_retriever = ExampleRetrieverFactory.create_example_retriever(
             self._example_retrieval_method(), training_corpus.examples()

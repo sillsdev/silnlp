@@ -26,7 +26,7 @@ dependencies = [
     "lxml>=4.6.3,<5",
     "tqdm==4.67.3",
     "sacrebleu>=2.6.0,<3",
-    "sil-machine[thot]==1.9.2",
+    "sil-machine[thot,llm]==1.9.3",
     "datasets>=5.0.1,<6",
     "torch>=2.6,<3",
     "sacremoses>=0.0.53,<0.1",
@@ -94,6 +94,15 @@ explicit = true
 
 [tool.uv.sources]
 torch = { index = "torch" }
+
+# ClearML agents install from poetry.lock, so Poetry needs the torch index too
+[tool.poetry.dependencies]
+torch = { source = "torch" }
+
+[[tool.poetry.source]]
+name = "torch"
+url = "https://download.pytorch.org/whl/cu124"
+priority = "explicit"
 
 [tool.black]
 line-length = 120

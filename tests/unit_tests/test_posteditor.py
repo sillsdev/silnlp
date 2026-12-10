@@ -1,10 +1,10 @@
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence
 
 import pytest
 from machine.corpora import ScriptureRef
 from machine.scripture import ENGLISH_VERSIFICATION, ORIGINAL_VERSIFICATION, VerseRef
 
-from silnlp.common.context_verses import TrainingCorpus, VerseRow
+from silnlp.common.context_verses import SourceVerse, TrainingCorpus, VerseRow
 from silnlp.common.posteditor import DraftPosteditor, OpenRouterClientFactory, PosteditorFactory
 from silnlp.common.translation_data_structures import (
     SentenceTranslation,
@@ -35,7 +35,7 @@ def _create_posteditor(
     client: MockLlmCompletionClient,
     settings: Optional[dict] = None,
     training_corpus: Optional[TrainingCorpus] = None,
-    source_verses: Sequence[Tuple[VerseRef, str]] = (),
+    source_verses: Sequence[SourceVerse] = (),
     trg_iso: str = "es",
 ) -> DraftPosteditor:
     posteditor_factory = PosteditorFactory({"max_workers": 1, "context_verses": 1, **(settings or {})})
@@ -52,8 +52,8 @@ def _row(vref: str, source: str, target: str) -> VerseRow:
     return VerseRow(VerseRef.from_string(vref, ORIGINAL_VERSIFICATION), source, target)
 
 
-def _source_verse(vref: str, source: str) -> Tuple[VerseRef, str]:
-    return VerseRef.from_string(vref, ORIGINAL_VERSIFICATION), source
+def _source_verse(vref: str, source: str) -> SourceVerse:
+    return SourceVerse(VerseRef.from_string(vref, ORIGINAL_VERSIFICATION), source)
 
 
 def _text_rows(

@@ -1,9 +1,9 @@
 import logging
-from typing import List, Tuple
+from typing import List
 
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
-from ..common.context_verses import VerseRow
+from ..common.context_verses import SourceVerse, VerseRow
 from ..common.corpus import load_corpus
 from .config import Config
 
@@ -37,29 +37,29 @@ class PosteditExperimentData:
             LOGGER.warning("There is no training data, so post-editing has no examples or training targets.")
         return rows
 
-    def load_source_verses(self) -> List[Tuple[VerseRef, str]]:
+    def load_source_verses(self) -> List[SourceVerse]:
         self._check_supported()
         source_file = self._config.corpus_pairs[0].src_files[0]
         if not source_file.path.is_file():
             LOGGER.warning(f"{source_file.path} wasn't found, so only the text being post-edited can be context.")
             return []
-        verses: List[Tuple[VerseRef, str]] = []
+        verses: List[SourceVerse] = []
         for vref, source in zip(
             load_corpus(source_file.environment.assets_dir / "vref.txt"), load_corpus(source_file.path)
         ):
             verse_ref = VerseRef.from_string(vref, ORIGINAL_VERSIFICATION)
             if source != "<range>":
-                verses.append((verse_ref, source))
+                verses.append(SourceVerse(verse_ref, source))
             elif (
                 len(verses) > 0
-                and verses[-1][0].book_num == verse_ref.book_num
-                and verses[-1][0].chapter_num == verse_ref.chapter_num
+                and verses[-1].verse_ref.book_num == verse_ref.book_num
+                and verses[-1].verse_ref.chapter_num == verse_ref.chapter_num
             ):
                 # A range's text is on the line of its first verse, and the lines of its other verses are marked
-                range_start = verses[-1][0].copy()
+                range_start = verses[-1].verse_ref.copy()
                 range_start.simplify()
-                verses[-1] = (VerseRef.from_range(range_start, verse_ref), verses[-1][1])
-        return [(verse_ref, source) for verse_ref, source in verses if source not in ("", "...")]
+                verses[-1] = SourceVerse(VerseRef.from_range(range_start, verse_ref), verses[-1].text)
+        return [verse for verse in verses if verse.text not in ("", "...")]
 
     def is_supported(self) -> bool:
         # Otherwise a verse can have several training rows, in different projects, languages or directions, and the
