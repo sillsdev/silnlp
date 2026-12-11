@@ -1,0 +1,37 @@
+# The same experiment as test_train, but it trains a low-rank adapter instead of the whole model.
+# The train.* and val.* files are copies of the ones in test_train.
+data:
+  corpus_pairs:
+  - src: en-BSB
+    trg: es-LBLA
+    corpus_books: 3JN,2JN,PHM
+    test_size: 8
+    val_size: 8
+  lang_codes:
+    en: eng_Latn
+    es: spa_Latn
+  terms:
+    train: false
+    include_glosses: false
+  tokenizer:
+    trained_tokens: false
+    update_src: false
+    update_trg: false
+eval:
+  per_device_eval_batch_size: 4
+  eval_strategy: "no"
+  load_best_model_at_end: false
+  metric_for_best_model: null
+infer:
+  num_beams: 1
+model: facebook/nllb-200-distilled-1.3B
+train:
+  gradient_accumulation_steps: 1
+  per_device_train_batch_size: 4
+  max_steps: 2
+params:
+  label_smoothing_factor: 0.0
+  finetune_method: lora
+  adapter:
+    rank: 4
+    alpha: 8

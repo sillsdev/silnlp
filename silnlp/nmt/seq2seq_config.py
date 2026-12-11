@@ -77,6 +77,7 @@ from .config import (
     write_effective_config,
 )
 from .corpora import DataFile
+from .seq2seq_adapter import AdapterCheckpoint, FinetuneMethod
 from .token_occurrence_logger import TokenOccurrenceLogger
 from .tokenizer import NullTokenizer, Tokenizer
 
@@ -415,6 +416,14 @@ class Seq2SeqConfig(Config):
                     "learning_rate": 0.0002,
                     "lr_scheduler_type": "cosine",
                     "attn_implementation": "sdpa",
+                    "finetune_method": "full",  # full | lora | dora
+                    "adapter": {
+                        "rank": 16,
+                        "alpha": 32,
+                        "dropout": 0.05,
+                        "target_modules": "all-linear",
+                        "modules_to_save": None,
+                    },
                 },
                 "model": "facebook/nllb-200-distilled-1.3B",
             },
@@ -921,6 +930,7 @@ class Seq2SeqNMTModel(NMTModel):
         self._pretrained_model_provider = pretrained_model_provider_factory.create_pretrained_model_provider(
             config, mixed_precision
         )
+        self._adapter = FinetuneMethod(config.params["finetune_method"]).create_adapter(config.params["adapter"])
 
     def train(self) -> None:
         os.system("nvidia-smi")
@@ -990,6 +1000,8 @@ class Seq2SeqNMTModel(NMTModel):
             self._config.val_src_lang if self._config.val_src_lang else self._config.test_src_lang,
             self._config.val_trg_lang if self._config.val_trg_lang else self._config.test_trg_lang,
         )
+        if self._adapter is not None:
+            model = self._adapter.attach(model, old_num_tokens)
 
         def load_text_dataset(src_path: Path, trg_path: Path) -> Optional[Dataset]:
             if not src_path.is_file() or not trg_path.is_file():
@@ -1119,7 +1131,8 @@ class Seq2SeqNMTModel(NMTModel):
             result = {k: round(v, 4) for k, v in result.items()}
             return result
 
-        trainer = SilSeq2SeqTrainer(
+        trainer_class = SilSeq2SeqTrainer if self._adapter is None else SilSeq2SeqAdapterTrainer
+        trainer = trainer_class(
             model,
             training_args,
             data_collator,
@@ -1469,12 +1482,11 @@ class Seq2SeqNMTModel(NMTModel):
     ) -> PreTrainedModel:
         if self._config.model_dir.exists():
             checkpoint_path, _ = self.get_checkpoint_path(ckpt)
-            model_name = str(checkpoint_path)
+            model = self._load_checkpoint(checkpoint_path)
         else:
             LOGGER.warning("Model has no checkpoints. Using base model.")
-            model_name = self._config.model
+            model = self._pretrained_model_provider.create_model_for_inference(self._config.model)
 
-        model: PreTrainedModel = self._pretrained_model_provider.create_model_for_inference(model_name)
         model, tokenizer = self._configure_model(model, tokenizer, src_lang, trg_lang)
 
         if model.generation_config is not None and (
@@ -1483,6 +1495,13 @@ class Seq2SeqNMTModel(NMTModel):
             model.generation_config.max_length = 512
 
         return model
+
+    def _load_checkpoint(self, checkpoint_path: Path) -> PreTrainedModel:
+        adapter_checkpoint = AdapterCheckpoint(checkpoint_path)
+        if not adapter_checkpoint.exists():
+            return self._pretrained_model_provider.create_model_for_inference(str(checkpoint_path))
+        base_model = self._pretrained_model_provider.create_model_for_inference(self._config.model)
+        return adapter_checkpoint.merge_into(base_model)
 
     def _configure_model(
         self, model: PreTrainedModel, tokenizer: PreTrainedTokenizerBase, src_lang: str, trg_lang: str
@@ -1889,6 +1908,17 @@ class SilSeq2SeqTrainer(Seq2SeqTrainer):
                 trial=trial,
                 ignore_keys_for_eval=ignore_keys_for_eval,
             )
+
+
+class SilSeq2SeqAdapterTrainer(SilSeq2SeqTrainer):
+    def _save(self, output_dir: Optional[str] = None, state_dict: Optional[dict] = None) -> None:
+        output_dir = output_dir if output_dir is not None else self.args.output_dir
+        os.makedirs(output_dir, exist_ok=True)
+        # The adapter holds every row added to the vocabulary, so the whole embedding matrix is left out.
+        self.model.save_pretrained(output_dir, state_dict=state_dict, save_embedding_layers=False)
+        if self.processing_class is not None:
+            self.processing_class.save_pretrained(output_dir)
+        torch.save(self.args, os.path.join(output_dir, TRAINING_ARGS_NAME))
 
 
 def find_executable_batch_size(function: callable = None, starting_batch_size: int = 64, accelerator=None):
