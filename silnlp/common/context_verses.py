@@ -28,8 +28,6 @@ class TrainingCorpus:
         try:
             original_ref = verse_ref.to_versification(ORIGINAL_VERSIFICATION)
         except ValueError:
-            # A range whose ends fall in different chapters once converted can't match a training vref, which is
-            # never a range spanning a chapter break
             return ""
         return self._targets_by_vref.get(str(original_ref), "")
 
