@@ -5,7 +5,8 @@ from statistics import mean
 from typing import Dict, List, Optional, Set
 
 from attr import dataclass
-from machine.corpora import ScriptureRef, TextRow, UsfmFileText, UsfmStylesheet, UsfmTextType
+from machine.corpora import ScriptureRef, TextRow, TextRowFlags, UsfmFileText, UsfmStylesheet, UsfmTextType
+from machine.scripture import VerseRef
 
 from .posteditor import DraftPosteditor
 from .postprocessor import PostprocessHandler
@@ -279,7 +280,9 @@ class UsfmTextRowCollection:
             else:
                 translated_sentence = sentence_translation_groups[current_translation_group_index]
                 current_translation_group_index += 1
-            translated_text_rows.append(TranslatedTextRow(text_row.ref, text_row.text, translated_sentence))
+            translated_text_rows.append(
+                TranslatedTextRow(text_row.ref, text_row.text, text_row.flags, translated_sentence)
+            )
 
         return TranslatedTextRowCollection(translated_text_rows)
 
@@ -288,7 +291,9 @@ class UsfmTextRowCollection:
 class TranslatedTextRow:
     ref: ScriptureRef
     text: str
+    flags: TextRowFlags
     translated_sentence: SentenceTranslationGroup
+
 
 class TranslatedTextRowCollection:
     def __init__(self, rows: List[TranslatedTextRow]):
@@ -302,18 +307,22 @@ class TranslatedTextRowCollection:
         return self._draft_group.get_drafts()
 
     def construct_postprocessing_rows_for_draft_index(
-        self, postprocess_handler: PostprocessHandler, draft_index: int, source_train_rows: List[str], target_train_rows: List[str]
+        self,
+        postprocess_handler: PostprocessHandler,
+        draft_index: int,
+        source_train_rows: List[str],
+        target_train_rows: List[str],
     ) -> None:
         postprocess_handler.construct_rows(
             [r.ref for r in self._rows],
             [r.text for r in self._rows],
             self._draft_group.get_drafts()[draft_index - 1].get_all_translations(),
             source_train_rows,
-            target_train_rows
+            target_train_rows,
         )
 
     def postedit(self, posteditor: DraftPosteditor) -> "TranslatedTextRowCollection":
-        verse_refs = [r.ref.verse_ref if r.ref.is_verse else None for r in self._rows]
+        verse_refs = self._verse_refs_to_postedit()
         sources = [r.text for r in self._rows]
         postedited_drafts = [
             posteditor.postedit(verse_refs, sources, draft.get_all_translations())
@@ -322,8 +331,23 @@ class TranslatedTextRowCollection:
         rows = []
         for i, row in enumerate(self._rows):
             translations = [SentenceTranslation(draft[i], [], [], None) for draft in postedited_drafts]
-            rows.append(TranslatedTextRow(row.ref, row.text, SentenceTranslationGroup(translations)))
+            rows.append(TranslatedTextRow(row.ref, row.text, row.flags, SentenceTranslationGroup(translations)))
         return TranslatedTextRowCollection(rows)
+
+    def _verse_refs_to_postedit(self) -> List[Optional[VerseRef]]:
+        verse_refs: List[Optional[VerseRef]] = []
+        range_start: Optional[int] = None
+        for row in self._rows:
+            continues_range = TextRowFlags.IN_RANGE in row.flags and TextRowFlags.RANGE_START not in row.flags
+            if not row.ref.is_verse:
+                verse_refs.append(None)
+            elif continues_range and range_start is not None:
+                verse_refs[range_start] = VerseRef.from_range(self._rows[range_start].ref.verse_ref, row.ref.verse_ref)
+                verse_refs.append(None)
+            else:
+                range_start = len(verse_refs) if TextRowFlags.RANGE_START in row.flags else None
+                verse_refs.append(row.ref.verse_ref)
+        return verse_refs
 
     def get_scripture_refs(self) -> List[ScriptureRef]:
         return [r.ref for r in self._rows]

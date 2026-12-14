@@ -1,7 +1,7 @@
 from typing import List, Optional, Sequence
 
 import pytest
-from machine.corpora import ScriptureRef
+from machine.corpora import ScriptureRef, TextRowFlags
 from machine.scripture import ENGLISH_VERSIFICATION, ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.context_verses import SourceVerse, TrainingCorpus, VerseRow
@@ -57,16 +57,39 @@ def _source_verse(vref: str, source: str) -> SourceVerse:
 
 
 def _text_rows(
-    refs: List[ScriptureRef], sources: List[str], drafts_by_row: List[List[str]]
+    refs: List[ScriptureRef],
+    sources: List[str],
+    drafts_by_row: List[List[str]],
+    flags_by_row: Optional[List[TextRowFlags]] = None,
 ) -> TranslatedTextRowCollection:
     return TranslatedTextRowCollection(
         [
             TranslatedTextRow(
-                ref, source, SentenceTranslationGroup([SentenceTranslation(draft, [], [], None) for draft in drafts])
+                ref,
+                source,
+                flags,
+                SentenceTranslationGroup([SentenceTranslation(draft, [], [], None) for draft in drafts]),
             )
-            for ref, source, drafts in zip(refs, sources, drafts_by_row)
+            for ref, source, drafts, flags in zip(
+                refs, sources, drafts_by_row, flags_by_row or [TextRowFlags.NONE] * len(refs)
+            )
         ]
     )
+
+
+def _verse_bridge_rows(
+    bridged_source: str, num_bridged_verses: int, following_source: str
+) -> TranslatedTextRowCollection:
+    # Mirrors how machine.py parses a bridge: its text on the first verse's row, and empty rows for the rest
+    refs = [ScriptureRef.parse(f"MAT 1:{verse}") for verse in range(1, num_bridged_verses + 2)]
+    sources = [bridged_source] + [""] * (num_bridged_verses - 1) + [following_source]
+    drafts_by_row = [[DRAFTS[0]]] + [[""]] * (num_bridged_verses - 1) + [[DRAFTS[2]]]
+    flags_by_row = (
+        [TextRowFlags.RANGE_START | TextRowFlags.IN_RANGE]
+        + [TextRowFlags.IN_RANGE] * (num_bridged_verses - 1)
+        + [TextRowFlags.NONE]
+    )
+    return _text_rows(refs, sources, drafts_by_row, flags_by_row)
 
 
 def _drafts_of(text_rows: TranslatedTextRowCollection) -> List[List[str]]:
@@ -291,6 +314,38 @@ def test_a_range_is_context_at_the_offset_of_its_nearest_verse():
     )
 
 
+def test_a_verse_bridge_is_context_for_the_verse_after_it():
+    client = MockLlmCompletionClient()
+    bridged_source = VERSE_1 + " " + VERSE_2
+
+    _verse_bridge_rows(bridged_source, 2, VERSE_3).postedit(_create_posteditor(client))
+
+    assert f'<verse offset="-1">\n    <source lang="English">{bridged_source}</source>' in (
+        _passage_context_for(client, VERSE_3)
+    )
+
+
+def test_a_bridge_of_three_verses_is_context_for_the_verse_after_it():
+    client = MockLlmCompletionClient()
+    bridged_source = VERSE_1 + " " + VERSE_2 + " " + VERSE_3
+    following_source = "and Ram the father of Amminadab, and Amminadab the father of Nahshon, and Nahshon the father of"
+
+    _verse_bridge_rows(bridged_source, 3, following_source).postedit(_create_posteditor(client))
+
+    assert f'<verse offset="-1">\n    <source lang="English">{bridged_source}</source>' in (
+        _passage_context_for(client, following_source)
+    )
+
+
+def test_an_empty_verse_outside_a_bridge_is_labelled_missing():
+    client = MockLlmCompletionClient()
+    rows = _text_rows(SCRIPTURE_REFS, [VERSE_1, "", VERSE_3], [[DRAFTS[0]], [""], [DRAFTS[2]]])
+
+    rows.postedit(_create_posteditor(client, {"context_verses": 2}))
+
+    assert '<missing_verse offset="-1"/>' in _passage_context_for(client, VERSE_3)
+
+
 def test_context_continues_into_the_previous_chapter():
     client = MockLlmCompletionClient()
     last_verse_of_chapter_1 = "but knew her not until she had given birth to a son. And he called his name Jesus."
@@ -405,6 +460,15 @@ def test_verses_that_are_not_consecutive_are_not_shown_as_one_passage():
     )
 
     assert client.requests[0][-1]["content"].count("<passage_context>") == 2
+
+
+def test_a_verse_bridge_and_the_verse_after_it_are_shown_as_one_passage():
+    client = MockLlmCompletionClient()
+    rows = _verse_bridge_rows(VERSE_1 + " " + VERSE_2, 2, VERSE_3)
+
+    rows.postedit(_create_posteditor(client, {"segments_per_request": 2}))
+
+    assert client.requests[0][-1]["content"].count("<passage_context>") == 1
 
 
 def test_progress_is_shown_as_verses_are_postedited(capsys: pytest.CaptureFixture[str]):
