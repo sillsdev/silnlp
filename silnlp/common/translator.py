@@ -453,8 +453,9 @@ class Translator(AbstractContextManager["Translator"], ABC):
         for postedit_config, postprocess_handler in draft_options.postedit_groups().items():
             text_rows = translated_text_rows
             if postedit_config.is_posteditor_required():
+                # No posteditor means that post-editing was skipped, and the warning said why
                 if posteditor is None:
-                    raise ValueError("These options need a posteditor, but none was given.")
+                    continue
                 text_rows = translated_text_rows.postedit(posteditor)
             for draft_index, translated_draft in enumerate(text_rows.get_translated_drafts(), 1):
                 text_rows.construct_postprocessing_rows_for_draft_index(

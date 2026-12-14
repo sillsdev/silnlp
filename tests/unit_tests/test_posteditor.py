@@ -5,7 +5,7 @@ from machine.corpora import ScriptureRef, TextRowFlags
 from machine.scripture import ENGLISH_VERSIFICATION, ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.context_verses import SourceVerse, TrainingCorpus, VerseRow
-from silnlp.common.posteditor import DraftPosteditor, OpenRouterClientFactory, PosteditorFactory
+from silnlp.common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
 from silnlp.common.translation_data_structures import (
     SentenceTranslation,
     SentenceTranslationGroup,
@@ -520,7 +520,7 @@ def test_an_unknown_iso_without_a_language_name_raises():
 
 
 def test_a_missing_api_key_raises():
-    with pytest.raises(ValueError, match="OPENROUTER_API_KEY"):
+    with pytest.raises(MissingApiKeyError, match="OPENROUTER_API_KEY"):
         PosteditorFactory({}).create_completion_client(OpenRouterClientFactory(api_key=None))
 
 

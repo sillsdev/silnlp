@@ -15,7 +15,7 @@ from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
 from ..common.paratext import book_file_name_digits, get_iso
 from ..common.context_verses import TrainingCorpus
-from ..common.posteditor import DraftPosteditor, OpenRouterClientFactory, PosteditorFactory
+from ..common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
 from ..common.translation_data_structures import SentenceTranslationGroup
 from ..common.translator import CONFIDENCE_SUFFIX, Translator
 from ..common.utils import get_git_revision_hash, show_attrs
@@ -365,9 +365,13 @@ class TranslationTask:
             return None
         posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {})
         training_corpus = TrainingCorpus(PosteditExperimentData(config).load_training_rows())
-        completion_client = stack.enter_context(
-            posteditor_factory.create_completion_client(self.completion_client_factory)
-        )
+        try:
+            completion_client = stack.enter_context(
+                posteditor_factory.create_completion_client(self.completion_client_factory)
+            )
+        except MissingApiKeyError as error:
+            LOGGER.warning(f"Skipping post-editing: {error}")
+            return None
         # Only the text being translated supplies the verses around a verse, as other source text may differ from it
         return posteditor_factory.create_posteditor(completion_client, src_iso, trg_iso, training_corpus, [])
 

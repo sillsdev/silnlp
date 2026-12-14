@@ -15,7 +15,7 @@ from scipy.stats import gmean
 
 from ..common.environment import SilNlpEnv
 from ..common.linear_regression import perform_enhanced_linear_regression
-from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
+from ..common.posteditor import MissingApiKeyError, OpenRouterClientFactory, PosteditConfig
 from ..common.translator import CONFIDENCE_SUFFIX, TestConfidenceFile
 from ..common.utils import get_git_revision_hash
 from .clearml_connection import TAGS_LIST, SILClearML
@@ -696,22 +696,26 @@ def test_checkpoint(
     if predictions_posteditor is not None:
         LOGGER.info(f"Post-editing {checkpoint_name}")
         random_state = random.getstate()
-        predictions_posteditor.postedit(translation_file_names, vref_file_names, pair_isos, books, force_infer)
-        # The raw drafts must be scored against the same randomly chosen references with or without postediting
-        random.setstate(random_state)
-        vref_file_names *= 2
-        source_file_names *= 2
-        refs_patterns *= 2
-        draft_indices *= 2
-        pair_isos *= 2
-        translation_file_names += [predictions_posteditor.postedited_file_name(n) for n in translation_file_names]
-        translation_detok_file_names += [
-            predictions_posteditor.postedited_file_name(n) for n in translation_detok_file_names
-        ]
-        confidence_files += [None] * num_raw_files
-        options_labels += [predictions_posteditor.options_label()] * num_raw_files
-        # Postedited predictions are plain text, where raw predictions can be tokenized
-        scoring_tokenizers += [NullTokenizer()] * num_raw_files
+        try:
+            predictions_posteditor.postedit(translation_file_names, vref_file_names, pair_isos, books, force_infer)
+        except MissingApiKeyError as error:
+            LOGGER.warning(f"Skipping post-editing: {error}")
+        else:
+            # The raw drafts must be scored against the same randomly chosen references with or without postediting
+            random.setstate(random_state)
+            vref_file_names *= 2
+            source_file_names *= 2
+            refs_patterns *= 2
+            draft_indices *= 2
+            pair_isos *= 2
+            translation_file_names += [predictions_posteditor.postedited_file_name(n) for n in translation_file_names]
+            translation_detok_file_names += [
+                predictions_posteditor.postedited_file_name(n) for n in translation_detok_file_names
+            ]
+            confidence_files += [None] * num_raw_files
+            options_labels += [predictions_posteditor.options_label()] * num_raw_files
+            # Postedited predictions are plain text, where raw predictions can be tokenized
+            scoring_tokenizers += [NullTokenizer()] * num_raw_files
 
     LOGGER.info(f"Scoring {checkpoint_name}")
     scores: List[PairScore] = []

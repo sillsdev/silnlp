@@ -49,13 +49,17 @@ class PosteditConfig:
         return hash(self._passage_consistency)
 
 
+class MissingApiKeyError(Exception):
+    pass
+
+
 class OpenRouterClientFactory:
     def __init__(self, api_key: Optional[str]) -> None:
         self._api_key = api_key
 
     def create(self, model: str, request_parameters: Dict[str, Any]) -> LlmCompletionClient:
         if not self._api_key:
-            raise ValueError("Post-editing needs an OpenRouter API key. Set OPENROUTER_API_KEY.")
+            raise MissingApiKeyError("No OpenRouter API key was found. Set OPENROUTER_API_KEY.")
         return OpenRouterLlmCompletionClient(model, api_key=self._api_key, **request_parameters)
 
 
