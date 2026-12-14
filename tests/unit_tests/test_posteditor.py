@@ -38,14 +38,19 @@ def _create_posteditor(
     source_verses: Sequence[SourceVerse] = (),
     trg_iso: str = "es",
 ) -> DraftPosteditor:
-    posteditor_factory = PosteditorFactory({"max_workers": 1, "context_verses": 1, **(settings or {})})
+    posteditor_factory = PosteditorFactory(
+        {"max_workers": 1, "context_verses": 1, **(settings or {})}, MockOpenRouterClientFactory(client)
+    )
     return posteditor_factory.create_posteditor(
-        client,
         "en",
         trg_iso,
         training_corpus or TrainingCorpus([]),
         source_verses,
     )
+
+
+def _create_posteditor_from(client_factory: OpenRouterClientFactory, settings: dict) -> DraftPosteditor:
+    return PosteditorFactory(settings, client_factory).create_posteditor("en", "es", TrainingCorpus([]), [])
 
 
 def _row(vref: str, source: str, target: str) -> VerseRow:
@@ -102,7 +107,7 @@ def _passage_context_for(client: MockLlmCompletionClient, source: str) -> str:
 
 def _request_parameters_for(settings: dict) -> dict:
     client_factory = MockOpenRouterClientFactory(MockLlmCompletionClient())
-    PosteditorFactory(settings).create_completion_client(client_factory)
+    _create_posteditor_from(client_factory, settings)
     return client_factory.request_parameters[0]
 
 
@@ -521,13 +526,13 @@ def test_an_unknown_iso_without_a_language_name_raises():
 
 def test_a_missing_api_key_raises():
     with pytest.raises(MissingApiKeyError, match="OPENROUTER_API_KEY"):
-        PosteditorFactory({}).create_completion_client(OpenRouterClientFactory(api_key=None))
+        _create_posteditor_from(OpenRouterClientFactory(api_key=None), {})
 
 
 def test_the_configured_model_is_requested():
     client_factory = MockOpenRouterClientFactory(MockLlmCompletionClient())
 
-    PosteditorFactory({"model": "openai/gpt-5"}).create_completion_client(client_factory)
+    _create_posteditor_from(client_factory, {"model": "openai/gpt-5"})
 
     assert client_factory.models == ["openai/gpt-5"]
 

@@ -1,5 +1,7 @@
 import logging
-from typing import Any, Dict, List, Optional, Sequence
+from contextlib import AbstractContextManager
+from types import TracebackType
+from typing import Any, Dict, List, Optional, Sequence, Type
 
 from iso639 import Lang
 from iso639.exceptions import InvalidLanguageValue
@@ -63,18 +65,32 @@ class OpenRouterClientFactory:
         return OpenRouterLlmCompletionClient(model, api_key=self._api_key, **request_parameters)
 
 
-class DraftPosteditor:
+class DraftPosteditor(AbstractContextManager["DraftPosteditor"]):
     def __init__(
         self,
+        completion_client: LlmCompletionClient,
         llm_posteditor: LlmPostEditor,
         context_verse_finder: ContextVerseFinder,
         max_workers: int,
         segments_per_request: int,
     ) -> None:
+        self._completion_client = completion_client
         self._llm_posteditor = llm_posteditor
         self._context_verse_finder = context_verse_finder
         self._max_workers = max_workers
         self._segments_per_request = segments_per_request
+
+    def __enter__(self) -> "DraftPosteditor":
+        self._completion_client.__enter__()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: Optional[Type[BaseException]],
+        exc_value: Optional[BaseException],
+        traceback: Optional[TracebackType],
+    ) -> None:
+        self._completion_client.__exit__(exc_type, exc_value, traceback)
 
     def postedit(
         self, verse_refs: Sequence[Optional[VerseRef]], sources: Sequence[str], drafts: Sequence[str]
@@ -119,7 +135,8 @@ class DraftPosteditor:
 
 
 class PosteditorFactory:
-    def __init__(self, config: dict) -> None:
+    def __init__(self, config: dict, client_factory: OpenRouterClientFactory) -> None:
+        self._client_factory = client_factory
         self._config = merge_dict(
             {
                 "model": "openai/gpt-6.1-terra",
@@ -137,22 +154,20 @@ class PosteditorFactory:
             config,
         )
 
-    def create_completion_client(self, client_factory: OpenRouterClientFactory) -> LlmCompletionClient:
-        return client_factory.create(self._config["model"], self._request_parameters())
-
     def create_posteditor(
         self,
-        completion_client: LlmCompletionClient,
         src_iso: str,
         trg_iso: str,
         training_corpus: TrainingCorpus,
         source_verses: Sequence[SourceVerse],
     ) -> DraftPosteditor:
-        example_retriever = ExampleRetrieverFactory.create_example_retriever(
-            self._example_retrieval_method(), training_corpus.examples()
-        )
+        example_retrieval_method = self._example_retrieval_method()
         src_language = self._language_name(src_iso, "source_language")
         trg_language = self._language_name(trg_iso, "target_language")
+        completion_client = self._create_completion_client()
+        example_retriever = ExampleRetrieverFactory.create_example_retriever(
+            example_retrieval_method, training_corpus.examples()
+        )
         llm_posteditor = LlmPostEditor(
             completion_client,
             example_retriever,
@@ -162,11 +177,15 @@ class PosteditorFactory:
             max_attempts=self._config["max_attempts"],
         )
         return DraftPosteditor(
+            completion_client,
             llm_posteditor,
             ContextVerseFinder(training_corpus, source_verses, self._config["context_verses"]),
             self._config["max_workers"],
             self._config["segments_per_request"],
         )
+
+    def _create_completion_client(self) -> LlmCompletionClient:
+        return self._client_factory.create(self._config["model"], self._request_parameters())
 
     def _request_parameters(self) -> Dict[str, Any]:
         routing: Dict[str, Any] = {}

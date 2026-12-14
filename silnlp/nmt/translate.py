@@ -363,17 +363,14 @@ class TranslationTask:
             or not translator.produces_translations()
         ):
             return None
-        posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {})
+        posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {}, self.completion_client_factory)
         training_corpus = TrainingCorpus(PosteditExperimentData(config).load_training_rows())
         try:
-            completion_client = stack.enter_context(
-                posteditor_factory.create_completion_client(self.completion_client_factory)
-            )
+            # Only the text being translated supplies the verses around a verse, as other source text may differ
+            return stack.enter_context(posteditor_factory.create_posteditor(src_iso, trg_iso, training_corpus, []))
         except MissingApiKeyError as error:
             LOGGER.warning(f"Skipping post-editing: {error}")
             return None
-        # Only the text being translated supplies the verses around a verse, as other source text may differ from it
-        return posteditor_factory.create_posteditor(completion_client, src_iso, trg_iso, training_corpus, [])
 
     def _init_translation_task(self, experiment_suffix: str) -> Tuple[Translator, Config, str]:
         clearml = SILClearML(

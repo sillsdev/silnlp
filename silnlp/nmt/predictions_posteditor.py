@@ -1,4 +1,5 @@
 import logging
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -52,17 +53,19 @@ class PredictionsPosteditor:
         ]
         if len(unedited) == 0:
             return
-        posteditor_factory = PosteditorFactory(self._config.infer.get("posteditor") or {})
+        posteditor_factory = PosteditorFactory(
+            self._config.infer.get("posteditor") or {}, self._completion_client_factory
+        )
         experiment_data = PosteditExperimentData(self._config)
         training_corpus = TrainingCorpus(experiment_data.load_training_rows())
         # The whole source text rather than the split sets, which leave out verses such as those without a target
         source_verses = experiment_data.load_source_verses()
         posteditors: Dict[Tuple[str, str], DraftPosteditor] = {}
-        with posteditor_factory.create_completion_client(self._completion_client_factory) as completion_client:
+        with ExitStack() as stack:
             for predictions_file_name, vref_file_name, (src_iso, trg_iso) in unedited:
                 if (src_iso, trg_iso) not in posteditors:
-                    posteditors[(src_iso, trg_iso)] = posteditor_factory.create_posteditor(
-                        completion_client, src_iso, trg_iso, training_corpus, source_verses
+                    posteditors[(src_iso, trg_iso)] = stack.enter_context(
+                        posteditor_factory.create_posteditor(src_iso, trg_iso, training_corpus, source_verses)
                     )
                 LOGGER.info(f"Post-editing {predictions_file_name}")
                 drafts = [self._tokenizer.detokenize(line) for line in self._read(predictions_file_name)]
