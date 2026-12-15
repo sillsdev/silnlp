@@ -2,7 +2,7 @@
 data:
   corpus_pairs:
   - src: en-BSB
-    trg: es-LBLA
+    trg: es-RV09
   lang_codes:
     en: eng_Latn
     es: spa_Latn

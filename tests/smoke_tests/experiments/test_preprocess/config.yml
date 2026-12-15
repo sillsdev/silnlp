@@ -1,7 +1,7 @@
 data:
   corpus_pairs:
   - src: en-BSB
-    trg: es-LBLA
+    trg: es-RV09
     test_size: 16
     val_size: 16
     corpus_books: 3JN,2JN,PHM

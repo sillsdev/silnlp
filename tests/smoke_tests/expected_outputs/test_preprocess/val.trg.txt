@@ -1,16 +1,16 @@
-spa_Latn ▁Si ▁algun o ▁viene ▁a ▁vosotros ▁y ▁no ▁tra e ▁esta ▁enseñ anza , ▁no ▁lo ▁reci bá is ▁en ▁casa , ▁ni ▁lo ▁salud éis , </s>
-spa_Latn ▁Aunque ▁tengo ▁muchas ▁cosas ▁que ▁escribir os , ▁no ▁quiero ▁hacerlo ▁con ▁papel ▁y ▁tinta , ▁sino ▁que ▁espero ▁ir ▁a ▁vosotros ▁y ▁hablar ▁cara ▁a ▁cara , ▁para ▁que ▁vu estro ▁go zo ▁sea ▁completo . </s>
-spa_Latn ▁no ▁ya ▁como ▁escla vo , ▁sino ▁como ▁más ▁que ▁un ▁escla vo , ▁como ▁un ▁hermano ▁am ado , ▁especialmente ▁para ▁mí , ▁pero ▁cu ánto ▁más ▁para ▁ti , ▁tanto ▁en ▁la ▁carne ▁como ▁en ▁el ▁Señor . </s>
-spa_Latn ▁Te ▁sal udan ▁los ▁hijos ▁de ▁tu ▁hermana ▁esc og ida . </s>
-spa_Latn ▁Yo , ▁Pablo , ▁escri bo ▁esto ▁con ▁mi ▁propia ▁mano ; ▁yo ▁lo ▁pagar é ▁( por ▁no ▁decirte ▁que ▁aun ▁tú ▁mismo ▁te ▁me ▁debes ▁a ▁mí ). </s>
-spa_Latn ▁Sí , ▁hermano , ▁perm ít eme ▁disfr utar ▁este ▁beneficio ▁de ▁ti ▁en ▁el ▁Señor ; ▁rec rea ▁mi ▁corazón ▁en ▁Cristo . </s>
-spa_Latn ▁Y ▁al ▁mismo ▁tiempo , ▁prep ár ame ▁también ▁al oj amiento , ▁pues ▁espero ▁que ▁por ▁vu estras ▁ora ciones ▁os ▁ser é ▁conced ido . </s>
-spa_Latn ▁también ▁Marcos , ▁Ar istar co , ▁Dem as ▁y ▁Lucas , ▁mis ▁colabor adores . </s>
-spa_Latn ▁La ▁gra cia ▁del ▁Señor ▁Jesucristo ▁sea ▁con ▁vu estro ▁espíritu . </s>
-spa_Latn ▁Por ▁esta ▁razón , ▁si ▁voy , ▁llam aré ▁la ▁atención ▁a ▁las ▁obras ▁que ▁hace , ▁acus ánd onos ▁in just amente ▁con ▁palabras ▁mali cios as ; ▁y ▁no ▁satisfe cho ▁con ▁esto , ▁él ▁mismo ▁no ▁recibe ▁a ▁los ▁hermanos , ▁se ▁lo ▁pro hí be ▁a ▁los ▁que ▁quieren ▁hacerlo ▁y ▁los ▁expul sa ▁de ▁la ▁iglesia . </s>
-spa_Latn ▁Demet rio ▁tiene ▁buen ▁testimoni o ▁de ▁parte ▁de ▁todos ▁y ▁de ▁parte ▁de ▁la ▁verdad ▁misma ; ▁también ▁nosotros ▁d amos ▁testimoni o ▁y ▁tú ▁sabes ▁que ▁nuestro ▁testimoni o ▁es ▁verdad ero . </s>
-spa_Latn ▁pues ▁espero ▁verte ▁en ▁breve ▁y ▁hablar emos ▁cara ▁a ▁cara . </s>
-spa_Latn ▁y ▁a ▁la ▁hermana ▁Ap ia , ▁y ▁a ▁Ar qui po , ▁nuestro ▁compañ ero ▁de ▁mili cia , ▁y ▁a ▁la ▁iglesia ▁que ▁está ▁en ▁tu ▁casa : </s>
-spa_Latn ▁Por ▁lo ▁cual , ▁aunque ▁tengo ▁mucha ▁libertad ▁en ▁Cristo ▁para ▁mand arte ▁hacer ▁lo ▁que ▁convi ene , </s>
-spa_Latn ▁Y ▁este ▁es ▁el ▁amor : ▁que ▁and emos ▁conforme ▁a ▁sus ▁mand amientos . ▁Este ▁es ▁el ▁mand amiento ▁tal ▁como ▁lo ▁hab éis ▁oído ▁desde ▁el ▁principio , ▁para ▁que ▁and éis ▁en ▁él . </s>
-spa_Latn ▁Ten ed ▁cuidado ▁para ▁que ▁no ▁perd áis ▁lo ▁que ▁hemos ▁log rado , ▁sino ▁que ▁reci bá is ▁abund ante ▁recompensa . </s>
+spa_Latn ▁Si ▁algun o ▁viene ▁á ▁vosotros , ▁y ▁no ▁tra e ▁esta ▁doctr ina , ▁no ▁lo ▁reci bá is ▁en ▁casa , ▁ni ▁le ▁dig áis : ▁¡ bien ven ido ! </s>
+spa_Latn ▁Aunque ▁tengo ▁muchas ▁cosas ▁que ▁escribir os , ▁no ▁he ▁querido ▁comunicar las ▁por ▁medio ▁de ▁papel ▁y ▁tinta ; ▁mas ▁espero ▁ir ▁á ▁vosotros , ▁y ▁hablar ▁boca ▁á ▁boca , ▁para ▁que ▁nuestro ▁go zo ▁sea ▁cump lido . </s>
+spa_Latn ▁No ▁ya ▁como ▁sier vo , ▁antes ▁más ▁que ▁sier vo , ▁como ▁hermano ▁am ado , ▁mayor mente ▁de ▁mí , ▁pero ▁cu ánto ▁más ▁de ▁ti , ▁en ▁la ▁carne ▁y ▁en ▁el ▁Señor . </s>
+spa_Latn ▁Los ▁hijos ▁de ▁tu ▁hermana ▁eleg ida ▁te ▁sal udan . ▁Am én . </s>
+spa_Latn ▁Yo ▁Pablo ▁lo ▁escrib í ▁de ▁mi ▁mano , ▁yo ▁lo ▁pagar é : ▁por ▁no ▁decirte ▁que ▁aun ▁á ▁ti ▁mismo ▁te ▁me ▁debes ▁demás . </s>
+spa_Latn ▁Sí , ▁hermano , ▁góc eme ▁yo ▁de ▁ti ▁en ▁el ▁Señor ; ▁rec rea ▁mis ▁entra ñas ▁en ▁el ▁Señor . </s>
+spa_Latn ▁Y ▁as imismo ▁prep ár ame ▁también ▁al oj amiento ; ▁porque ▁espero ▁que ▁por ▁vu estras ▁ora ciones ▁os ▁tengo ▁de ▁ser ▁conced ido . </s>
+spa_Latn ▁Marcos , ▁Ar istar co , ▁Dem as ▁y ▁Lucas , ▁mis ▁cooper adores . </s>
+spa_Latn ▁La ▁gra cia ▁de ▁nuestro ▁Señor ▁Jesucristo ▁sea ▁con ▁vu estro ▁espíritu . ▁Am én . ▁A ▁Filem ón ▁fu é ▁envi ada ▁de ▁Roma ▁por ▁On és imo , ▁sier vo . </s>
+spa_Latn ▁Por ▁esta ▁causa , ▁si ▁yo ▁vini ere , ▁record aré ▁las ▁obras ▁que ▁hace ▁parlando ▁con ▁palabras ▁mali cios as ▁contra ▁nosotros ; ▁y ▁no ▁contento ▁con ▁estas ▁cosas , ▁no ▁recibe ▁á ▁los ▁hermanos , ▁y ▁pro hibe ▁á ▁los ▁que ▁los ▁quieren ▁recibir , ▁y ▁los ▁e cha ▁de ▁la ▁iglesia . </s>
+spa_Latn ▁Todos ▁dan ▁testimoni o ▁de ▁Demet rio , ▁y ▁aun ▁la ▁misma ▁verdad : ▁y ▁también ▁nosotros ▁d amos ▁testimoni o ; ▁y ▁vosotros ▁hab éis ▁conocido ▁que ▁nuestro ▁testimoni o ▁es ▁verdad ero . </s>
+spa_Latn ▁Porque ▁espero ▁verte ▁en ▁breve , ▁y ▁hablar emos ▁boca ▁á ▁boca . </s>
+spa_Latn ▁Y ▁á ▁la ▁am ada ▁App hia , ▁y ▁á ▁Arch î po , ▁compañ ero ▁de ▁nuestra ▁mili cia , ▁y ▁á ▁la ▁iglesia ▁que ▁está ▁en ▁tu ▁casa : </s>
+spa_Latn ▁Por ▁lo ▁cual , ▁aunque ▁tengo ▁mucha ▁resolución ▁en ▁Cristo ▁para ▁mand arte ▁lo ▁que ▁convi ene , </s>
+spa_Latn ▁Y ▁este ▁es ▁amor , ▁que ▁and emos ▁según ▁sus ▁mand amientos . ▁Este ▁es ▁el ▁mand amiento : ▁Que ▁and éis ▁en ▁él , ▁como ▁vosotros ▁hab éis ▁oído ▁desde ▁el ▁principio . </s>
+spa_Latn ▁Mir ad ▁por ▁vosotros ▁mismos , ▁porque ▁no ▁perd amos ▁las ▁cosas ▁que ▁hemos ▁obr ado , ▁sino ▁que ▁recib amos ▁ga lard ón ▁cump lido . </s>
