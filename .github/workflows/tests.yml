@@ -1,0 +1,45 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Optional: avoids Hugging Face rate limits; pull requests from forks run without it
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.23"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --extra llm
+
+      # silnlp.common.corpus builds a SilNlpEnv on import, which needs SIL_NLP_DATA_PATH to name an existing directory
+      - name: Create an empty data directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/silnlp-data"
+          echo "SIL_NLP_DATA_PATH=$RUNNER_TEMP/silnlp-data" >> "$GITHUB_ENV"
+
+      - name: Run unit tests
+        run: uv run --no-sync python -m pytest tests/unit_tests
+
+      - name: Run smoke tests
+        run: uv run --no-sync python -m pytest -m "not bucket" tests/smoke_tests
