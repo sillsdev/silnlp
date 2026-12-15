@@ -1,6 +1,8 @@
 import logging
 from pathlib import Path
 
+import pytest
+
 from silnlp.common.environment import SilNlpEnv
 from silnlp.common.extract_corpora import extract_corpora
 
@@ -17,6 +19,7 @@ class ExtractCorporaSmokeEnvironment(SilNlpEnv):
         return self._test_data_dir
 
 
+@pytest.mark.bucket
 def test_extract_corpora_creates_expected_marked_corpus_and_project_verse_refs(tmp_path: Path, caplog) -> None:
     environment = ExtractCorporaSmokeEnvironment(tmp_path, tmp_path / "MT")
 

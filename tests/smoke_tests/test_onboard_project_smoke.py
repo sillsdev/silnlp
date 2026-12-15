@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from silnlp.common.environment import SilNlpEnv
 from silnlp.common.onboard_project import OnboardingProject, OnboardingRequest, ProjectType
 
@@ -11,6 +13,7 @@ class MockOnboardingEnvironment(SilNlpEnv):
         self._pt_dir = pt_dir
 
 
+@pytest.mark.bucket
 def test_onboard_project_runs_a_request_with_launch_configuration_options(tmp_path: Path) -> None:
     (tmp_path / "MT").mkdir(parents=True, exist_ok=True)
     (tmp_path / "Paratext").mkdir(parents=True, exist_ok=True)

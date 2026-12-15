@@ -4,10 +4,10 @@ The step tests, i.e. test_preprocess, test_train, test_test and test_translate, 
 calls that the main function of the corresponding command makes. The experiment tests, i.e.
 test_experiment and test_experiment_local_llm, run all of the steps as one experiment.
 
-The tests assume that there is an active connection to the MinIO bucket, because the experiment
-configs use corpora from the "Scripture" and "Paratext" directories. The experiments themselves
-are stored in the repository, to avoid having them accidentally changed or deleted, so every test
-deletes the output of the steps that it runs before and after running them.
+The corpora and the Paratext project that the experiment configs use are stored in the repository,
+in smoke_tests/data, so that the tests can run without the MinIO bucket. The experiments themselves
+are stored in the repository as well, to avoid having them accidentally changed or deleted, so every
+test deletes the output of the steps that it runs before and after running them.
 """
 
 import shutil
@@ -18,6 +18,7 @@ from silnlp.common.environment import SilNlpEnv
 from silnlp.nmt.config import Config, NMTModel
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.seq2seq_config import PreTrainedModelProviderFactory, Seq2SeqConfig
+from tests.utils.local_data_environment import LocalDataSilNlpEnv
 
 TEST_MT_DIR = Path(__file__).parents[1] / "smoke_tests"
 
@@ -46,7 +47,11 @@ PIPELINE_OUTPUT_PATTERNS = (
 
 
 def set_up_environment() -> SilNlpEnv:
-    return SilNlpEnv.create_environment_with_mt_experiments_dir(TEST_MT_DIR / "experiments")
+    return LocalDataSilNlpEnv(
+        mt_experiments_dir=TEST_MT_DIR / "experiments",
+        scripture_dir=TEST_MT_DIR / "data" / "scripture",
+        paratext_projects_dir=TEST_MT_DIR / "data" / "paratext_projects",
+    )
 
 
 def delete_generated_paths(experiment_directory: Path, patterns: Iterable[str]) -> None:
