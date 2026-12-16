@@ -476,6 +476,16 @@ def test_a_verse_bridge_and_the_verse_after_it_are_shown_as_one_passage():
     assert client.requests[0][-1]["content"].count("<passage_context>") == 1
 
 
+def test_the_segments_of_a_verse_and_the_verse_after_it_are_shown_as_one_passage():
+    client = MockLlmCompletionClient()
+    refs = [VerseRef.from_string(vref, ORIGINAL_VERSIFICATION) for vref in ["MAT 1:1a", "MAT 1:1b", "MAT 1:2"]]
+    sources = ["The book of the genealogy of Jesus Christ,", "the son of David, the son of Abraham.", VERSE_2]
+
+    _create_posteditor(client, {"segments_per_request": 3}).postedit(refs, sources, DRAFTS)
+
+    assert client.requests[0][-1]["content"].count("<passage_context>") == 1
+
+
 def test_progress_is_shown_as_verses_are_postedited(capsys: pytest.CaptureFixture[str]):
     client = MockLlmCompletionClient()
 

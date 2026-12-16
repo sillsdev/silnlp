@@ -1,4 +1,4 @@
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef, Versification
 from machine.translation.llm import ContextVerse, Example
@@ -60,27 +60,37 @@ def _range_boundary_bbbcccvvv(verse_ref: VerseRef, offset: int) -> int:
     return (all_verses[0] if offset < 0 else all_verses[-1]).bbbcccvvv
 
 
-def verse_number_at_offset(verse_ref: VerseRef, offset: int) -> int:
-    bbbcccvvv = _range_boundary_bbbcccvvv(verse_ref, offset)
+def verse_at_offset(
+    verse: SourceVerse, offset: int, verses_at: Callable[[int], List[SourceVerse]]
+) -> Optional[SourceVerse]:
+    # Each verse, verse segment and verse range is one position, as in machine.py's passage context
+    bbbcccvvv = _range_boundary_bbbcccvvv(verse.verse_ref, offset)
     step = _next_verse_bbbcccvvv if offset > 0 else _previous_verse_bbbcccvvv
+    direction = 1 if offset > 0 else -1
+    current: Optional[SourceVerse] = verse
     for _ in range(abs(offset)):
-        bbbcccvvv = step(verse_ref.versification, bbbcccvvv)
-    return bbbcccvvv
-
-
-def is_followed_by(earlier: VerseRef, later: VerseRef) -> bool:
-    return next(iter(later.all_verses())).bbbcccvvv == verse_number_at_offset(earlier, 1)
+        verses = verses_at(bbbcccvvv)
+        index = verses.index(current) + direction if current in verses else -1
+        if 0 <= index < len(verses):
+            current = verses[index]
+        else:
+            bbbcccvvv = step(verse.verse_ref.versification, bbbcccvvv)
+            verses = verses_at(bbbcccvvv)
+            current = (verses[0] if offset > 0 else verses[-1]) if len(verses) > 0 else None
+        if current is not None:
+            bbbcccvvv = _range_boundary_bbbcccvvv(current.verse_ref, offset)
+    return current
 
 
 class VerseIndex:
     def __init__(self, verses: Sequence[SourceVerse]) -> None:
-        self._verses_by_bbbcccvvv: Dict[int, SourceVerse] = {}
+        self._verses_by_bbbcccvvv: Dict[int, List[SourceVerse]] = {}
         for verse in verses:
             for number in verse.verse_ref.all_verses():
-                self._verses_by_bbbcccvvv.setdefault(number.bbbcccvvv, verse)
+                self._verses_by_bbbcccvvv.setdefault(number.bbbcccvvv, []).append(verse)
 
-    def verse_at(self, bbbcccvvv: int) -> Optional[SourceVerse]:
-        return self._verses_by_bbbcccvvv.get(bbbcccvvv)
+    def verses_at(self, bbbcccvvv: int) -> List[SourceVerse]:
+        return self._verses_by_bbbcccvvv.get(bbbcccvvv, [])
 
 
 class ContextVerseFinder:
@@ -92,23 +102,26 @@ class ContextVerseFinder:
         self._context_verses = context_verses
 
     def find(self, verse_refs: Sequence[VerseRef], sources: Sequence[str]) -> List[Tuple[ContextVerse, ...]]:
-        verses_being_postedited = VerseIndex([SourceVerse(ref, source) for ref, source in zip(verse_refs, sources)])
-        return [self._find(verse_ref, verses_being_postedited) for verse_ref in verse_refs]
+        verses = [SourceVerse(ref, source) for ref, source in zip(verse_refs, sources)]
+        verses_being_postedited = VerseIndex(verses)
+        return [self._find(verse, verses_being_postedited) for verse in verses]
 
     def are_consecutive(self, verse_refs: Sequence[VerseRef]) -> bool:
-        return all(is_followed_by(earlier, later) for earlier, later in zip(verse_refs, verse_refs[1:]))
+        verses = [SourceVerse(ref, "") for ref in verse_refs]
+        index = VerseIndex(verses)
+        return all(verse_at_offset(earlier, 1, index.verses_at) == later for earlier, later in zip(verses, verses[1:]))
 
-    def _find(self, verse_ref: VerseRef, verses_being_postedited: VerseIndex) -> Tuple[ContextVerse, ...]:
-        shown_verses: List[SourceVerse] = []
+    def _find(self, verse: SourceVerse, verses_being_postedited: VerseIndex) -> Tuple[ContextVerse, ...]:
         context_verses = []
         for distance in range(1, self._context_verses + 1):
-            # A range is shown once, at the offset of its verse nearest the one being post-edited
             for offset in (-distance, distance):
-                number = verse_number_at_offset(verse_ref, offset)
-                # The text being post-edited wins over the other source verses, whose text may differ from it
-                neighbour = verses_being_postedited.verse_at(number) or self._source_verses.verse_at(number)
-                if neighbour is not None and neighbour not in shown_verses:
-                    shown_verses.append(neighbour)
+                neighbour = verse_at_offset(
+                    verse,
+                    offset,
+                    # The text being post-edited wins over the other source verses, whose text may differ from it
+                    lambda number: verses_being_postedited.verses_at(number) or self._source_verses.verses_at(number),
+                )
+                if neighbour is not None:
                     target = self._training_corpus.target_of(neighbour.verse_ref)
                     context_verses.append(ContextVerse(offset, neighbour.text, target))
         return tuple(context_verses)
