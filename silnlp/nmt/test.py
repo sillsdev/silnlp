@@ -14,11 +14,12 @@ from scipy.stats import gmean
 
 from ..common.environment import SilNlpEnv
 from ..common.linear_regression import perform_enhanced_linear_regression
+from ..common.llm_request_log import LLMRequestLog
 from ..common.posteditor import MissingApiKeyError, OpenRouterClientFactory, PosteditConfig
 from ..common.translator import CONFIDENCE_SUFFIX, TestConfidenceFile
 from ..common.utils import get_git_revision_hash
 from .clearml_connection import TAGS_LIST, SILClearML
-from .config import CheckpointType, Config, NMTModel, find_all_checkpoints
+from .config import CheckpointType, Config, DryRunModel, NMTModel, find_all_checkpoints
 from .config_utils import load_config
 from .postedit_experiment_data import PosteditExperimentData
 from .predictions_posteditor import PredictionsPosteditor
@@ -893,6 +894,13 @@ def main() -> None:
         help="For a remote LLM experiment, build every request and log the tokens and cost it would take, "
         + "without sending it, writing predictions or scoring.",
     )
+    parser.add_argument(
+        "--save-prompts",
+        default=False,
+        action="store_true",
+        help="Save every prompt sent to an LLM, with its response, in llm_prompts.txt in the experiment directory, "
+        + "replacing those of an earlier run. With --dry-run, save the prompts without sending them.",
+    )
     args = parser.parse_args()
     experiment = args.experiment
     environment = SilNlpEnv.create_standard_environment()
@@ -911,27 +919,34 @@ def main() -> None:
         books = args.books
 
     config = load_config(experiment, environment)
-    dry_run_model = config.create_dry_run_model() if args.dry_run else None
+    request_log = LLMRequestLog.create(config.exp_dir, args.save_prompts, args.dry_run)
+    dry_run_model: Optional[DryRunModel] = None
+    if args.dry_run:
+        dry_run_model = config.create_dry_run_model(request_log=request_log)
+        model: NMTModel = dry_run_model
+    else:
+        model = config.create_model(clearml_queue=args.clearml_queue, request_log=request_log)
 
-    test(
-        config=config,
-        checkpoint=args.checkpoint,
-        last=args.last,
-        best=args.best,
-        avg=args.avg,
-        all_checkpoints=args.all_checkpoints,
-        ref_projects=set(args.ref_projects),
-        force_infer=args.force_infer,
-        scorers=set(s.lower() for s in args.scorers),
-        books=books,
-        by_book=args.by_book,
-        produce_multiple_translations=args.multiple_translations,
-        save_confidences=args.save_confidences,
-        clearml_queue=args.clearml_queue,
-        model=dry_run_model,
-        postedit_config=PosteditConfig({"passage_consistency": args.passage_consistency}),
-        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
-    )
+    with request_log:
+        test(
+            config=config,
+            checkpoint=args.checkpoint,
+            last=args.last,
+            best=args.best,
+            avg=args.avg,
+            all_checkpoints=args.all_checkpoints,
+            ref_projects=set(args.ref_projects),
+            force_infer=args.force_infer,
+            scorers=set(s.lower() for s in args.scorers),
+            books=books,
+            by_book=args.by_book,
+            produce_multiple_translations=args.multiple_translations,
+            save_confidences=args.save_confidences,
+            clearml_queue=args.clearml_queue,
+            model=model,
+            postedit_config=PosteditConfig({"passage_consistency": args.passage_consistency}),
+            completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+        )
     if dry_run_model is not None:
         dry_run_model.report_estimate()
 

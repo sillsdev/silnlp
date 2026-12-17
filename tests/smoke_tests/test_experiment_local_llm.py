@@ -1,4 +1,7 @@
+import re
+
 from silnlp.common.environment import SilNlpEnv
+from silnlp.common.llm_request_log import LLMRequestLog
 from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.local_llm_config import LocalLLMConfig
@@ -61,3 +64,27 @@ def check_translate_step(environment: SilNlpEnv):
     infer_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME) / "infer"
     translated_files = list(infer_dir.glob("*/BSB/653JN.SFM"))
     assert len(translated_files) == 1
+
+
+def test_the_llm_pipeline_saves_the_prompts_it_translates_but_not_those_it_is_trained_on():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+    config = load_config(EXPERIMENT_NAME, environment)
+    assert isinstance(config, LocalLLMConfig)
+
+    with LLMRequestLog.create(exp_dir, save_prompts=True, dry_run=False) as request_log:
+        model = config.create_model(
+            pretrained_model_provider_factory=MockCausalLMProviderFactory(), request_log=request_log
+        )
+        experiment = create_full_pipeline_experiment(EXPERIMENT_NAME, config, model, environment)
+        experiment.preprocess()
+        experiment.train()
+        assert not (exp_dir / "llm_prompts.txt").exists()
+        experiment.test()
+
+    saved = (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+    num_prompts = len(re.findall(r"^Request type: +translation$", saved, re.MULTILINE))
+    assert num_prompts == count_lines(exp_dir / "test.src.txt")
+
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)

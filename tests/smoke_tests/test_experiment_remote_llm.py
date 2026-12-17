@@ -1,7 +1,9 @@
 import json
+import re
 from typing import Tuple
 
 from silnlp.common.environment import SilNlpEnv
+from silnlp.common.llm_request_log import LLMRequestLog
 from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.remote_llm_config import RemoteLLMConfig
@@ -92,5 +94,43 @@ def test_a_dry_run_of_the_remote_llm_pipeline_sends_and_writes_nothing():
     assert list(exp_dir.glob("scores-*")) == []
     assert list(exp_dir.glob("remote_llm_replies*")) == []
     assert not (exp_dir / "infer").exists()
+
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+
+
+def test_the_remote_llm_pipeline_saves_every_prompt_it_sends():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+    factory = MockCompletionClientFactory()
+    config = load_config(EXPERIMENT_NAME, environment)
+    assert isinstance(config, RemoteLLMConfig)
+
+    with LLMRequestLog.create(exp_dir, save_prompts=True, dry_run=False) as request_log:
+        model = config.create_model(completion_client_factory=factory, request_log=request_log)
+        create_full_pipeline_experiment(EXPERIMENT_NAME, config, model, environment).run()
+
+    saved = (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+    assert len(re.findall(r"^Request type: +translation$", saved, re.MULTILINE)) == factory.stats.num_requests
+
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+
+
+def test_a_dry_run_of_the_remote_llm_pipeline_saves_its_prompts_without_sending_them():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+    factory = MockCompletionClientFactory()
+    config = load_config(EXPERIMENT_NAME, environment)
+    assert isinstance(config, RemoteLLMConfig)
+
+    with LLMRequestLog.create(exp_dir, save_prompts=True, dry_run=True) as request_log:
+        model = config.create_dry_run_model(completion_client_factory=factory, request_log=request_log)
+        create_full_pipeline_experiment(EXPERIMENT_NAME, config, model, environment).run()
+
+    saved = (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+    assert factory.stats.num_requests == 0
+    assert re.search(r"^Request type: +translation$", saved, re.MULTILINE)
+    assert "----- response" not in saved
 
     delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)

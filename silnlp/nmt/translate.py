@@ -12,6 +12,7 @@ from machine.scripture import book_number_to_id, get_chapters
 from ..common.alignment_training_corpus import AlignmentTrainingCorpus
 from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
+from ..common.llm_request_log import LLMRequestLog, NullLLMRequestLog
 from ..common.paratext import book_file_name_digits, get_iso
 from ..common.context_verses import TrainingCorpus
 from ..common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
@@ -65,9 +66,12 @@ class NMTTranslator(Translator):
         model: NMTModel,
         checkpoint: Union[CheckpointType, str, int],
         environment: SilNlpEnv,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> None:
+        """`request_log` is closed with the translator, so the log of a larger run is not passed here."""
         self._model: NMTModel = model
         self._checkpoint = checkpoint
+        self._request_log = request_log if request_log is not None else NullLLMRequestLog()
         super().__init__(environment)
 
     def translate(
@@ -86,6 +90,7 @@ class NMTTranslator(Translator):
         self, exc_type, exc_value, traceback  # pyright: ignore[reportUnknownParameterType, reportMissingParameterType]
     ) -> None:
         self._model.clear_cache()
+        self._request_log.__exit__(exc_type, exc_value, traceback)
 
 
 class DryRunTranslator(NMTTranslator):
@@ -96,8 +101,9 @@ class DryRunTranslator(NMTTranslator):
         model: DryRunModel,
         checkpoint: Union[CheckpointType, str, int],
         environment: SilNlpEnv,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> None:
-        super().__init__(model, checkpoint, environment)
+        super().__init__(model, checkpoint, environment, request_log)
         self._dry_run_model = model
 
     def __exit__(
@@ -120,6 +126,7 @@ class TranslationTask:
     environment: SilNlpEnv = SilNlpEnv.create_standard_environment()
     dry_run: bool = False
     completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
+    save_prompts: bool = False
 
     def translate_books(
         self,
@@ -386,17 +393,18 @@ class TranslationTask:
 
         clearml.config.set_seed()
 
-        # A model passed in belongs to a larger run, which reports any estimate itself.
+        request_log = LLMRequestLog.create(clearml.config.exp_dir, self.save_prompts, self.dry_run)
+        # A model passed in belongs to a larger run, which reports any estimate and saves any prompts itself.
         if self.model is not None:
             model = self.model
             translator = NMTTranslator(model, self.checkpoint, self.environment)
         elif self.dry_run:
-            dry_run_model = clearml.config.create_dry_run_model()
+            dry_run_model = clearml.config.create_dry_run_model(request_log=request_log)
             model = dry_run_model
-            translator = DryRunTranslator(dry_run_model, self.checkpoint, self.environment)
+            translator = DryRunTranslator(dry_run_model, self.checkpoint, self.environment, request_log)
         else:
-            model = clearml.config.create_model()
-            translator = NMTTranslator(model, self.checkpoint, self.environment)
+            model = clearml.config.create_model(request_log=request_log)
+            translator = NMTTranslator(model, self.checkpoint, self.environment, request_log)
         if clearml.config.model_dir.exists():
             _, step = model.get_checkpoint_path(self.checkpoint)
             step_str = "avg" if step == -1 else str(step)
@@ -550,6 +558,13 @@ def main() -> None:
         + "without sending it or writing any translations.",
     )
     parser.add_argument(
+        "--save-prompts",
+        default=False,
+        action="store_true",
+        help="Save every prompt sent to an LLM, with its response, in llm_prompts.txt in the experiment directory, "
+        + "replacing those of an earlier run. With --dry-run, save the prompts without sending them.",
+    )
+    parser.add_argument(
         "--debug",
         default=False,
         action="store_true",
@@ -587,6 +602,7 @@ def main() -> None:
         environment=environment,
         dry_run=args.dry_run,
         completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+        save_prompts=args.save_prompts,
     )
 
     draft_options = DraftOptions([vars(args)], environment)

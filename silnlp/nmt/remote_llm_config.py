@@ -38,6 +38,13 @@ from typing import (
 import yaml
 
 from ..common.environment import SilNlpEnv
+from ..common.llm_request_log import (
+    ChatPrompt,
+    LLMRequestDescription,
+    LLMRequestGroup,
+    LLMRequestLog,
+    NullLLMRequestLog,
+)
 from ..common.translation_data_structures import DraftGroup, SentenceTranslation, SentenceTranslationGroup
 from ..common.translator import generate_confidence_files
 from ..common.utils import merge_dict
@@ -508,6 +515,37 @@ class RetryingCompletionClient(CompletionClient):
                 LOGGER.warning("The model returned an empty reply; retrying the request.")
             retries += 1
             self._policy.wait_before_retry(retries, failure)
+
+    def supports_logprobs(self) -> bool:
+        return self._client.supports_logprobs()
+
+    def count_tokens(self, text: str) -> Optional[int]:
+        return self._client.count_tokens(text)
+
+    def count_message_tokens(self, messages: List[Dict[str, str]]) -> Optional[int]:
+        return self._client.count_message_tokens(messages)
+
+    def count_reply_tokens(self, text_tokens: int) -> int:
+        return self._client.count_reply_tokens(text_tokens)
+
+
+class RecordingCompletionClient(CompletionClient):
+    def __init__(
+        self, client: CompletionClient, request_group: LLMRequestGroup, request_description: LLMRequestDescription
+    ) -> None:
+        self._client = client
+        self._request_group = request_group
+        self._request_description = request_description
+
+    def complete(self, messages: List[Dict[str, str]], logprobs: bool = False) -> Completion:
+        request_record = self._request_group.start_request(self._request_description, ChatPrompt(messages))
+        try:
+            completion = self._client.complete(messages, logprobs)
+        except Exception as error:
+            request_record.save_with_error(error)
+            raise
+        request_record.save_with_responses([completion.text])
+        return completion
 
     def supports_logprobs(self) -> bool:
         return self._client.supports_logprobs()
@@ -1083,18 +1121,48 @@ class RemoteLLMConfig(LLMConfig[PromptMessages]):
         num_devices: int = 1,
         clearml_queue: Optional[str] = None,
         completion_client_factory: Optional[CompletionClientFactory] = None,
+        *,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> NMTModel:
         if completion_client_factory is None:
             completion_client_factory = LiteLLMCompletionClientFactory()
-        return RemoteLLMModel(self, completion_client_factory)
+        return RemoteLLMModel(self, completion_client_factory, request_log)
 
-    def create_dry_run_model(self, completion_client_factory: Optional[CompletionClientFactory] = None) -> DryRunModel:
+    def create_dry_run_model(
+        self,
+        completion_client_factory: Optional[CompletionClientFactory] = None,
+        *,
+        request_log: Optional[LLMRequestLog] = None,
+    ) -> DryRunModel:
         if completion_client_factory is None:
             completion_client_factory = LiteLLMCompletionClientFactory()
-        return DryRunRemoteLLMModel(self, completion_client_factory)
+        return DryRunRemoteLLMModel(self, completion_client_factory, request_log)
+
+
+class DraftBatch:
+    """A batch of sentences to translate for one of the drafts."""
+
+    def __init__(self, draft_index: int, sentence_indices: Sequence[int], request_group: LLMRequestGroup) -> None:
+        self._draft_index = draft_index
+        self._sentence_indices = sentence_indices
+        self._request_group = request_group
+
+    def translate(
+        self,
+        sentences: Sequence[str],
+        translate_texts: Callable[[Sequence[str], LLMRequestGroup], List[Completion]],
+        results: List[List[Optional[Completion]]],
+    ) -> None:
+        completions = translate_texts([sentences[i] for i in self._sentence_indices], self._request_group)
+        for index, completion in zip(self._sentence_indices, completions):
+            results[self._draft_index][index] = completion
+
+    def save_prompts(self) -> None:
+        self._request_group.save()
 
 
 class RemoteLLMModel(NMTModel):
+    _LLM_REQUEST_TYPE = "translation"
     # The train step writes this checkpoint so that CheckpointType.LAST resolves to step 1.
     _CHECKPOINT_STEP = 1
     _MODEL_INFO_FILENAME = "remote_llm_model.json"
@@ -1104,9 +1172,11 @@ class RemoteLLMModel(NMTModel):
         self,
         config: RemoteLLMConfig,
         completion_client_factory: Optional[CompletionClientFactory] = None,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> None:
         super().__init__(config)
         self._config: RemoteLLMConfig = config
+        self._request_log = request_log if request_log is not None else NullLLMRequestLog()
         self._client_factory = completion_client_factory or LiteLLMCompletionClientFactory()
         self._client: Optional[CompletionClient] = None
         self._corpus_block: Optional[str] = None
@@ -1362,30 +1432,33 @@ class RemoteLLMModel(NMTModel):
                 num_drafts,
             )
 
-        # One slot per (draft, sentence). Tasks write to disjoint slots, so no lock is needed.
+        # One slot per (draft, sentence). Batches write to disjoint slots, so no lock is needed.
         results: List[List[Optional[Completion]]] = [[None] * len(sentences) for _ in range(num_drafts)]
 
-        def run_task(task: Tuple[int, int]) -> None:
-            batch_index, draft_index = task
-            indices = batches[batch_index]
-            completions = self._translate_batch(
-                [sentences[i] for i in indices], src_lang, trg_lang, want_logprobs, run_usage
-            )
-            for index, completion in zip(indices, completions):
-                results[draft_index][index] = completion
+        def translate_texts(texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
+            return self._translate_batch(texts, src_lang, trg_lang, request_group, want_logprobs, run_usage)
+
+        def translate_draft_batch(draft_batch: DraftBatch) -> DraftBatch:
+            draft_batch.translate(sentences, translate_texts, results)
+            return draft_batch
 
         run_usage = RunUsage()
-        tasks = [(batch_index, draft_index) for draft_index in range(num_drafts) for batch_index in range(len(batches))]
+        draft_batches = [
+            DraftBatch(draft_index, sentence_indices, self._request_log.create_group())
+            for draft_index in range(num_drafts)
+            for sentence_indices in batches
+        ]
         concurrency = self._config.get_concurrency()
         with self._saved_replies_session():
             try:
-                if concurrency == 1 or len(tasks) <= 1:
-                    for task in tasks:
-                        run_task(task)
+                if concurrency == 1 or len(draft_batches) <= 1:
+                    for draft_batch in draft_batches:
+                        translate_draft_batch(draft_batch).save_prompts()
                 else:
                     with ThreadPoolExecutor(max_workers=concurrency) as executor:
-                        # Consume the iterator so that any exception raised in a worker propagates here.
-                        list(executor.map(run_task, tasks))
+                        # map() returns the batches in the order of the text, and raises here what a worker raised.
+                        for draft_batch in executor.map(translate_draft_batch, draft_batches):
+                            draft_batch.save_prompts()
             except Exception:
                 resume_hint = (
                     " The replies received are saved, so rerunning resumes."
@@ -1394,6 +1467,10 @@ class RemoteLLMModel(NMTModel):
                 )
                 LOGGER.error("Translation failed after %s.%s", run_usage.describe(), resume_hint)
                 raise
+            finally:
+                # A failure stops the loops above before they reach every batch that has sent prompts.
+                for draft_batch in draft_batches:
+                    draft_batch.save_prompts()
 
         self._report_translation(source, sentences, results, run_usage)
         for index in range(len(sentences)):
@@ -1431,6 +1508,7 @@ class RemoteLLMModel(NMTModel):
         texts: Sequence[str],
         src_lang: Language,
         trg_lang: Language,
+        request_group: LLMRequestGroup,
         want_logprobs: bool = False,
         run_usage: Optional[RunUsage] = None,
     ) -> List[Completion]:
@@ -1448,7 +1526,9 @@ class RemoteLLMModel(NMTModel):
                 unknown.append((index, text))
         if len(unknown) == 0:
             return translations
-        completed = self._complete_texts([text for _, text in unknown], src_lang, trg_lang, want_logprobs, run_usage)
+        completed = self._complete_texts(
+            [text for _, text in unknown], src_lang, trg_lang, request_group, want_logprobs, run_usage
+        )
         for (index, _), completion in zip(unknown, completed):
             translations[index] = completion
         return translations
@@ -1458,6 +1538,7 @@ class RemoteLLMModel(NMTModel):
         texts: Sequence[str],
         src_lang: Language,
         trg_lang: Language,
+        request_group: LLMRequestGroup,
         want_logprobs: bool = False,
         run_usage: Optional[RunUsage] = None,
     ) -> List[Completion]:
@@ -1465,11 +1546,11 @@ class RemoteLLMModel(NMTModel):
         back to one request per segment. Only that last case can carry log probabilities, since a
         batched reply's token stream cannot be split per segment."""
         if len(texts) == 1:
-            return [self._complete_single(texts[0], src_lang, trg_lang, want_logprobs, run_usage)]
+            return [self._complete_single(texts[0], src_lang, trg_lang, request_group, want_logprobs, run_usage)]
 
         reader = BatchReplyReader(len(texts))
         messages = self._build_messages(texts, src_lang, trg_lang)
-        response = self._complete(messages, run_usage=run_usage).text
+        response = self._complete(messages, request_group, run_usage=run_usage).text
         parsed = reader.read(response)
         if parsed is None:
             correction = messages + [
@@ -1483,7 +1564,7 @@ class RemoteLLMModel(NMTModel):
                     ),
                 },
             ]
-            parsed = reader.read(self._complete(correction, run_usage=run_usage).text)
+            parsed = reader.read(self._complete(correction, request_group, run_usage=run_usage).text)
         if parsed is not None:
             return [Completion(text) for text in parsed]
 
@@ -1492,19 +1573,22 @@ class RemoteLLMModel(NMTModel):
         )
         middle = len(texts) // 2
         return self._complete_texts(
-            texts[:middle], src_lang, trg_lang, want_logprobs, run_usage
-        ) + self._complete_texts(texts[middle:], src_lang, trg_lang, want_logprobs, run_usage)
+            texts[:middle], src_lang, trg_lang, request_group, want_logprobs, run_usage
+        ) + self._complete_texts(texts[middle:], src_lang, trg_lang, request_group, want_logprobs, run_usage)
 
     def _complete_single(
         self,
         text: str,
         src_lang: Language,
         trg_lang: Language,
+        request_group: LLMRequestGroup,
         want_logprobs: bool = False,
         run_usage: Optional[RunUsage] = None,
     ) -> Completion:
         messages = self._build_messages([text], src_lang, trg_lang)
-        completion = self._complete(messages, want_logprobs, run_usage, self._usable_reply_check([text], trg_lang))
+        completion = self._complete(
+            messages, request_group, want_logprobs, run_usage, self._usable_reply_check([text], trg_lang)
+        )
         translation = self._single_reply_reader(trg_lang).read(completion.text)
         if translation == completion.text:
             return completion
@@ -1542,28 +1626,40 @@ class RemoteLLMModel(NMTModel):
     def _complete(
         self,
         messages: List[Dict[str, str]],
+        request_group: LLMRequestGroup,
         logprobs: bool = False,
         run_usage: Optional[RunUsage] = None,
         usable: Callable[[Completion], bool] = lambda reply: not reply.is_empty(),
     ) -> Completion:
-        return self._complete_using(self._get_client(), messages, logprobs, run_usage, usable)
+        return self._complete_using(self._get_client(), messages, request_group, logprobs, run_usage, usable)
 
     def _complete_using(
         self,
         client: CompletionClient,
         messages: List[Dict[str, str]],
+        request_group: LLMRequestGroup,
         logprobs: bool = False,
         run_usage: Optional[RunUsage] = None,
         usable: Callable[[Completion], bool] = lambda reply: not reply.is_empty(),
     ) -> Completion:
         """Send one request, counting it against the run's totals."""
+        recording_client = RecordingCompletionClient(client, request_group, self._describe_request())
         if self._reply_reusing_client is None:
-            completion = client.complete(messages, logprobs)
+            completion = recording_client.complete(messages, logprobs)
         else:
-            completion = self._reply_reusing_client.complete(client, messages, logprobs, usable)
+            completion = self._reply_reusing_client.complete(recording_client, messages, logprobs, usable)
         if run_usage is not None:
             completion.count_in(run_usage)
         return completion
+
+    def _describe_request(self) -> LLMRequestDescription:
+        settings = self._config.create_completion_settings()
+        # The LiteLLM options are left out, because they can hold an API key.
+        return LLMRequestDescription(
+            self._LLM_REQUEST_TYPE,
+            self._config.model,
+            {"temperature": settings.temperature, "max_new_tokens": settings.max_new_tokens},
+        )
 
     def _build_messages(self, texts: Sequence[str], src_lang: Language, trg_lang: Language) -> List[Dict[str, str]]:
         corpus_block = self._get_corpus_block(src_lang, trg_lang)
@@ -1592,8 +1688,9 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
         self,
         config: RemoteLLMConfig,
         completion_client_factory: Optional[CompletionClientFactory] = None,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> None:
-        super().__init__(config, completion_client_factory)
+        super().__init__(config, completion_client_factory, request_log)
         # Built before any step runs, since even looking the model up could sign in to an account.
         self._cost_estimator = self._client_factory.create_cost_estimator(config)
         self._estimator: Optional[UsageEstimator] = None
@@ -1647,13 +1744,19 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
         texts: Sequence[str],
         src_lang: Language,
         trg_lang: Language,
+        request_group: LLMRequestGroup,
         want_logprobs: bool = False,
         run_usage: Optional[RunUsage] = None,
     ) -> List[Completion]:
         messages = self._build_messages(texts, src_lang, trg_lang)
         estimating_client = EstimatingCompletionClient(self._get_estimator(), texts)
         self._complete_using(
-            estimating_client, messages, want_logprobs, run_usage, self._usable_reply_check(texts, trg_lang)
+            estimating_client,
+            messages,
+            request_group,
+            want_logprobs,
+            run_usage,
+            self._usable_reply_check(texts, trg_lang),
         )
         return [Completion("") for _ in texts]
 

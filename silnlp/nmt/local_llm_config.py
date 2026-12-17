@@ -46,6 +46,7 @@ from transformers import (
 
 from ..common.corpus import split_corpus
 from ..common.environment import SilNlpEnv
+from ..common.llm_request_log import LLMRequestDescription, LLMRequestLog, NullLLMRequestLog, RenderedPrompt
 from ..common.translation_data_structures import DraftGroup, SentenceTranslation, SentenceTranslationGroup
 from ..common.translator import generate_confidence_files
 from ..common.utils import merge_dict
@@ -509,10 +510,14 @@ class LocalLLMConfig(LLMConfig[LocalLLMPromptMessages]):
         num_devices: int = 1,
         clearml_queue: Optional[str] = None,
         pretrained_model_provider_factory: Optional["CausalLMProviderFactory"] = None,
+        *,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> NMTModel:
         if pretrained_model_provider_factory is None:
             pretrained_model_provider_factory = FileCausalLMProviderFactory()
-        return LocalLLMModel(self, mixed_precision, num_devices, clearml_queue, pretrained_model_provider_factory)
+        return LocalLLMModel(
+            self, mixed_precision, num_devices, clearml_queue, pretrained_model_provider_factory, request_log
+        )
 
     def build_generation_kwargs(self, num_return_sequences: int, pad_token_id: Optional[int]) -> Dict[str, Any]:
         infer = self.infer
@@ -813,6 +818,8 @@ class SilCausalTrainer(Trainer):
 
 
 class LocalLLMModel(NMTModel):
+    _LLM_REQUEST_TYPE = "translation"
+
     # Mirrors TRAINING_ARGS_CONFIG_MAPPING in seq2seq_config.py but without the seq2seq-only
     # generation keys (generation_max_length, generation_num_beams, predict_with_generate).
     _TRAINING_ARGS_CONFIG_MAPPING = {
@@ -863,8 +870,10 @@ class LocalLLMModel(NMTModel):
         num_devices: int,
         clearml_queue: Optional[str] = None,
         pretrained_model_provider_factory: CausalLMProviderFactory = FileCausalLMProviderFactory(),
+        request_log: Optional[LLMRequestLog] = None,
     ) -> None:
         super().__init__(config)
+        self._request_log = request_log if request_log is not None else NullLLMRequestLog()
         self._config: LocalLLMConfig = config
         self._mixed_precision = mixed_precision
         self._num_devices = num_devices
@@ -1187,6 +1196,7 @@ class LocalLLMModel(NMTModel):
 
         infer = self._config.infer
         gen_kwargs = self._config.build_generation_kwargs(num_return_sequences, tokenizer.pad_token_id)
+        request_description = LLMRequestDescription(self._LLM_REQUEST_TYPE, self._config.model, gen_kwargs)
 
         device = model.device
         for batch in batch_sentences(sentences, infer["infer_batch_size"]):
@@ -1197,13 +1207,21 @@ class LocalLLMModel(NMTModel):
                 for sentence in batch
             ]
             inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(device)
-            with torch.no_grad():
-                output = model.generate(
-                    **inputs,
-                    return_dict_in_generate=True,
-                    output_scores=save_confidences,
-                    **gen_kwargs,
-                )
+            request_records = [
+                self._request_log.start_request(request_description, RenderedPrompt(prompt)) for prompt in prompts
+            ]
+            try:
+                with torch.no_grad():
+                    output = model.generate(
+                        **inputs,
+                        return_dict_in_generate=True,
+                        output_scores=save_confidences,
+                        **gen_kwargs,
+                    )
+            except Exception as error:
+                for request_record in request_records:
+                    request_record.save_with_error(error)
+                raise
             prompt_length = inputs["input_ids"].shape[1]
             generated = output.sequences[:, prompt_length:]
 
@@ -1237,4 +1255,5 @@ class LocalLLMModel(NMTModel):
                     translations.append(
                         SentenceTranslation(text, [text], token_scores, sequence_score, starts_with_special_token=False)
                     )
+                request_records[i].save_with_responses([t.get_translation() for t in translations])
                 yield SentenceTranslationGroup(translations)

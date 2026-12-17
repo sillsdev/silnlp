@@ -8,6 +8,7 @@ import yaml
 
 from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
+from ..common.llm_request_log import LLMRequestLog
 from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
@@ -236,6 +237,13 @@ def main() -> None:
         help="Only for remote LLM: run every step but instead of sending queries, "
         "estimate the number of tokens and cost",
     )
+    parser.add_argument(
+        "--save-prompts",
+        default=False,
+        action="store_true",
+        help="Save every prompt sent to an LLM, with its response, in llm_prompts.txt in the experiment directory, "
+        "replacing those of an earlier run. With --dry-run, save the prompts without sending them.",
+    )
     parser.add_argument("--mt-dir", default=None, type=str, help="The machine translation directory.")
     parser.add_argument(
         "--debug",
@@ -287,15 +295,17 @@ def main() -> None:
         tag=args.clearml_tag,
         environment=environment,
     )
+    request_log = LLMRequestLog.create(clearml.config.exp_dir, args.save_prompts, args.dry_run)
     dry_run_model: Optional[DryRunModel] = None
     if args.dry_run:
-        dry_run_model = clearml.config.create_dry_run_model()
+        dry_run_model = clearml.config.create_dry_run_model(request_log=request_log)
         model: NMTModel = dry_run_model
     else:
         model = clearml.config.create_model(
             mixed_precision=not args.disable_mixed_precision,
             num_devices=args.num_devices,
             clearml_queue=args.clearml_queue,
+            request_log=request_log,
         )
 
     exp = SILExperiment(
@@ -326,7 +336,8 @@ def main() -> None:
 
     if args.train and not args.save_checkpoints:
         environment.delete_path_on_exit(environment.get_mt_exp_dir(args.experiment) / "run")
-    exp.run()
+    with request_log:
+        exp.run()
     if dry_run_model is not None:
         dry_run_model.report_estimate()
 
