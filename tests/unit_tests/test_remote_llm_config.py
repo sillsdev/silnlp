@@ -654,6 +654,16 @@ def test_a_single_draft_is_produced_when_multiple_translations_are_not_requested
     assert len(client.calls) == 1
 
 
+def test_drafts_that_are_likely_to_be_identical_are_warned_about(tmp_path: Path, caplog):
+    infer = {"num_drafts": 2, "temperature": 0, "concurrency": 1}
+    model, _ = make_model(tmp_path, lambda messages: "hola", infer=infer)
+
+    with caplog.at_level("WARNING"):
+        list(model.translate(["one"], "en", "es", produce_multiple_translations=True))
+
+    assert "the drafts are likely to be identical" in caplog.text
+
+
 def test_concurrent_requests_keep_the_translations_in_order(tmp_path: Path):
     model, _ = make_model(tmp_path, echo_translations, infer={"infer_batch_size": 1, "concurrency": 4})
     groups = list(model.translate([f"segment {i}" for i in range(20)], "en", "es"))

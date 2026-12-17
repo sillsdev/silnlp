@@ -1139,26 +1139,89 @@ class RemoteLLMConfig(LLMConfig[PromptMessages]):
         return DryRunRemoteLLMModel(self, completion_client_factory, request_log)
 
 
-class DraftBatch:
-    """A batch of sentences to translate for one of the drafts."""
+class DraftCompletions:
+    """The completion of every sentence in every draft, gathered from batches that finish in any order."""
 
-    def __init__(self, draft_index: int, sentence_indices: Sequence[int], request_group: LLMRequestGroup) -> None:
+    def __init__(self, sentences: Sequence[str], num_drafts: int) -> None:
+        self._sentences = sentences
+        # Batches write to disjoint slots, so no lock is needed.
+        self._drafts: List[List[Optional[Completion]]] = [[None] * len(sentences) for _ in range(num_drafts)]
+
+    def add(self, draft_index: int, first_sentence_index: int, completions: Sequence[Completion]) -> None:
+        for sentence_index, completion in enumerate(completions, first_sentence_index):
+            self._drafts[draft_index][sentence_index] = completion
+
+    def count_sentences(self) -> int:
+        return len(self._sentences)
+
+    def count_blank_translations(self) -> int:
+        return sum(
+            1
+            for draft in self._drafts
+            for sentence, completion in zip(self._sentences, draft)
+            if sentence.strip() != "" and (completion is None or completion.is_empty())
+        )
+
+    def to_translation_groups(self) -> Iterator[SentenceTranslationGroup]:
+        for sentence_index in range(len(self._sentences)):
+            yield SentenceTranslationGroup(
+                [(draft[sentence_index] or Completion("")).to_sentence_translation() for draft in self._drafts]
+            )
+
+
+class DraftBatch:
+    """A batch of consecutive sentences to translate for one of the drafts."""
+
+    def __init__(
+        self, draft_index: int, first_sentence_index: int, sentences: Sequence[str], request_group: LLMRequestGroup
+    ) -> None:
         self._draft_index = draft_index
-        self._sentence_indices = sentence_indices
+        self._first_sentence_index = first_sentence_index
+        self._sentences = sentences
         self._request_group = request_group
 
     def translate(
         self,
-        sentences: Sequence[str],
         translate_texts: Callable[[Sequence[str], LLMRequestGroup], List[Completion]],
-        results: List[List[Optional[Completion]]],
+        completions: DraftCompletions,
     ) -> None:
-        completions = translate_texts([sentences[i] for i in self._sentence_indices], self._request_group)
-        for index, completion in zip(self._sentence_indices, completions):
-            results[self._draft_index][index] = completion
+        completions.add(
+            self._draft_index, self._first_sentence_index, translate_texts(self._sentences, self._request_group)
+        )
 
     def save_prompts(self) -> None:
         self._request_group.save()
+
+
+class DraftBatchRunner:
+    """Translates batches several at a time, while saving their prompts in the order of the text."""
+
+    def __init__(self, concurrency: int) -> None:
+        self._concurrency = concurrency
+
+    def run(
+        self,
+        draft_batches: Sequence[DraftBatch],
+        translate_texts: Callable[[Sequence[str], LLMRequestGroup], List[Completion]],
+        completions: DraftCompletions,
+    ) -> None:
+        def translate(draft_batch: DraftBatch) -> DraftBatch:
+            draft_batch.translate(translate_texts, completions)
+            return draft_batch
+
+        try:
+            if self._concurrency == 1 or len(draft_batches) <= 1:
+                for draft_batch in draft_batches:
+                    translate(draft_batch).save_prompts()
+            else:
+                with ThreadPoolExecutor(max_workers=self._concurrency) as executor:
+                    # map() returns the batches in the order of the text, and raises here what a worker raised.
+                    for draft_batch in executor.map(translate, draft_batches):
+                        draft_batch.save_prompts()
+        finally:
+            # A failure stops the loops above before they reach every batch that has sent prompts.
+            for draft_batch in draft_batches:
+                draft_batch.save_prompts()
 
 
 class RemoteLLMModel(NMTModel):
@@ -1310,11 +1373,8 @@ class RemoteLLMModel(NMTModel):
         ckpt: Union[CheckpointType, str, int] = CheckpointType.LAST,
     ) -> Generator[SentenceTranslationGroup, None, None]:
         self._load_saved_index()
-        sentence_list = list(sentences)
-        batches = self._batch_indices(len(sentence_list))
         yield from self._translate_batches(
-            sentence_list,
-            batches,
+            list(sentences),
             self._config.language(src_iso),
             self._config.language(trg_iso),
             produce_multiple_translations,
@@ -1338,11 +1398,9 @@ class RemoteLLMModel(NMTModel):
         for input_path, translation_path in zip(input_paths, translation_paths):
             src_iso, trg_iso = self._isos_for_test_file(input_path, default_src_iso, default_trg_iso)
             sentences = self._read_lines(input_path)
-            batches = self._batch_indices(len(sentences))
             groups = list(
                 self._translate_batches(
                     sentences,
-                    batches,
                     self._config.language(src_iso),
                     self._config.language(trg_iso),
                     produce_multiple_translations,
@@ -1410,14 +1468,9 @@ class RemoteLLMModel(NMTModel):
         with path.open("r", encoding="utf-8-sig") as file:
             return [line.strip() for line in file]
 
-    def _batch_indices(self, count: int) -> List[List[int]]:
-        size = max(1, self._config.get_infer_batch_size())
-        return [list(range(start, min(start + size, count))) for start in range(0, count, size)]
-
     def _translate_batches(
         self,
         sentences: Sequence[str],
-        batches: Sequence[Sequence[int]],
         src_lang: Language,
         trg_lang: Language,
         produce_multiple_translations: bool,
@@ -1425,6 +1478,25 @@ class RemoteLLMModel(NMTModel):
         source: Optional[Path] = None,
     ) -> Generator[SentenceTranslationGroup, None, None]:
         num_drafts = self.get_num_drafts() if produce_multiple_translations else 1
+        self._warn_if_drafts_would_be_identical(num_drafts)
+        run_usage = RunUsage()
+        completions = DraftCompletions(sentences, num_drafts)
+        draft_batches = self._create_draft_batches(sentences, num_drafts)
+
+        def translate_texts(texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
+            return self._translate_batch(texts, src_lang, trg_lang, request_group, want_logprobs, run_usage)
+
+        with self._saved_replies_session():
+            try:
+                DraftBatchRunner(self._config.get_concurrency()).run(draft_batches, translate_texts, completions)
+            except Exception:
+                self._log_failure(run_usage)
+                raise
+
+        self._report_translation(source, completions, run_usage)
+        yield from completions.to_translation_groups()
+
+    def _warn_if_drafts_would_be_identical(self, num_drafts: int) -> None:
         if self._config.drafts_would_be_identical(num_drafts):
             LOGGER.warning(
                 "infer.num_drafts is %d but infer.temperature is 0, so the drafts are likely to be "
@@ -1432,66 +1504,23 @@ class RemoteLLMModel(NMTModel):
                 num_drafts,
             )
 
-        # One slot per (draft, sentence). Batches write to disjoint slots, so no lock is needed.
-        results: List[List[Optional[Completion]]] = [[None] * len(sentences) for _ in range(num_drafts)]
-
-        def translate_texts(texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
-            return self._translate_batch(texts, src_lang, trg_lang, request_group, want_logprobs, run_usage)
-
-        def translate_draft_batch(draft_batch: DraftBatch) -> DraftBatch:
-            draft_batch.translate(sentences, translate_texts, results)
-            return draft_batch
-
-        run_usage = RunUsage()
-        draft_batches = [
-            DraftBatch(draft_index, sentence_indices, self._request_log.create_group())
+    def _create_draft_batches(self, sentences: Sequence[str], num_drafts: int) -> List[DraftBatch]:
+        size = max(1, self._config.get_infer_batch_size())
+        return [
+            DraftBatch(draft_index, start, sentences[start : start + size], self._request_log.create_group())
             for draft_index in range(num_drafts)
-            for sentence_indices in batches
+            for start in range(0, len(sentences), size)
         ]
-        concurrency = self._config.get_concurrency()
-        with self._saved_replies_session():
-            try:
-                if concurrency == 1 or len(draft_batches) <= 1:
-                    for draft_batch in draft_batches:
-                        translate_draft_batch(draft_batch).save_prompts()
-                else:
-                    with ThreadPoolExecutor(max_workers=concurrency) as executor:
-                        # map() returns the batches in the order of the text, and raises here what a worker raised.
-                        for draft_batch in executor.map(translate_draft_batch, draft_batches):
-                            draft_batch.save_prompts()
-            except Exception:
-                resume_hint = (
-                    " The replies received are saved, so rerunning resumes."
-                    if self._reply_reusing_client is not None
-                    else ""
-                )
-                LOGGER.error("Translation failed after %s.%s", run_usage.describe(), resume_hint)
-                raise
-            finally:
-                # A failure stops the loops above before they reach every batch that has sent prompts.
-                for draft_batch in draft_batches:
-                    draft_batch.save_prompts()
 
-        self._report_translation(source, sentences, results, run_usage)
-        for index in range(len(sentences)):
-            yield SentenceTranslationGroup(
-                [(results[draft][index] or Completion("")).to_sentence_translation() for draft in range(num_drafts)]
-            )
-
-    def _report_translation(
-        self,
-        source: Optional[Path],
-        sentences: Sequence[str],
-        results: List[List[Optional[Completion]]],
-        run_usage: RunUsage,
-    ) -> None:
-        LOGGER.info("Translated %s using %s.", self._describe_translated(source, sentences), run_usage.describe())
-        num_blank = sum(
-            1
-            for draft in results
-            for sentence, completion in zip(sentences, draft)
-            if sentence.strip() != "" and (completion is None or completion.is_empty())
+    def _log_failure(self, run_usage: RunUsage) -> None:
+        resume_hint = (
+            " The replies received are saved, so rerunning resumes." if self._reply_reusing_client is not None else ""
         )
+        LOGGER.error("Translation failed after %s.%s", run_usage.describe(), resume_hint)
+
+    def _report_translation(self, source: Optional[Path], completions: DraftCompletions, run_usage: RunUsage) -> None:
+        LOGGER.info("Translated %s using %s.", self._describe_translated(source, completions), run_usage.describe())
+        num_blank = completions.count_blank_translations()
         if num_blank > 0:
             LOGGER.warning(
                 "%s translations were left blank although their source segment was not.%s",
@@ -1499,8 +1528,8 @@ class RemoteLLMModel(NMTModel):
                 " Rerunning sends only those again." if self._reply_reusing_client is not None else "",
             )
 
-    def _describe_translated(self, source: Optional[Path], sentences: Sequence[str]) -> str:
-        segments = f"{len(sentences):,} segments"
+    def _describe_translated(self, source: Optional[Path], completions: DraftCompletions) -> str:
+        segments = f"{completions.count_sentences():,} segments"
         return segments if source is None else f"{source.name} ({segments})"
 
     def _translate_batch(
@@ -1715,13 +1744,7 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
     ) -> None:
         pass
 
-    def _report_translation(
-        self,
-        source: Optional[Path],
-        sentences: Sequence[str],
-        results: List[List[Optional[Completion]]],
-        run_usage: RunUsage,
-    ) -> None:
+    def _report_translation(self, source: Optional[Path], completions: DraftCompletions, run_usage: RunUsage) -> None:
         self._run_usage.include(run_usage)
 
     def report_estimate(self) -> None:
