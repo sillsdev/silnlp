@@ -1139,6 +1139,172 @@ class RemoteLLMConfig(LLMConfig[PromptMessages]):
         return DryRunRemoteLLMModel(self, completion_client_factory, request_log)
 
 
+class RequestSender:
+    def __init__(
+        self,
+        reply_reusing_client: Optional[ReplyReusingClient],
+        request_group: LLMRequestGroup,
+        request_description: LLMRequestDescription,
+        run_usage: RunUsage,
+    ) -> None:
+        self._reply_reusing_client = reply_reusing_client
+        self._request_group = request_group
+        self._request_description = request_description
+        self._run_usage = run_usage
+
+    def send(
+        self,
+        client: CompletionClient,
+        messages: List[Dict[str, str]],
+        logprobs: bool,
+        usable: Callable[[Completion], bool],
+    ) -> Completion:
+        recording_client = RecordingCompletionClient(client, self._request_group, self._request_description)
+        if self._reply_reusing_client is None:
+            completion = recording_client.complete(messages, logprobs)
+        else:
+            completion = self._reply_reusing_client.complete(recording_client, messages, logprobs, usable)
+        completion.count_in(self._run_usage)
+        return completion
+
+
+class TranslationMessageBuilder:
+    def __init__(
+        self, config: RemoteLLMConfig, src_lang: Language, trg_lang: Language, corpus_block: Optional[str]
+    ) -> None:
+        self._config = config
+        self._src_lang = src_lang
+        self._trg_lang = trg_lang
+        self._corpus_block = corpus_block
+
+    def build(self, texts: Sequence[str]) -> List[Dict[str, str]]:
+        examples = [] if self._corpus_block else self._select_examples(texts)
+        return self._config.build_messages(texts, examples, self._src_lang, self._trg_lang, self._corpus_block)
+
+    def _select_examples(self, texts: Sequence[str]) -> List[Example]:
+        return self._config.get_infer_prompt_builder().select_examples("\n".join(texts))
+
+
+class BatchTranslator(ABC):
+    def __init__(
+        self,
+        request_sender: RequestSender,
+        message_builder: TranslationMessageBuilder,
+        single_reply_reader: SingleReplyReader,
+        want_logprobs: bool,
+    ) -> None:
+        self._request_sender = request_sender
+        self._message_builder = message_builder
+        self._single_reply_reader = single_reply_reader
+        self._want_logprobs = want_logprobs
+
+    @abstractmethod
+    def translate(self, texts: Sequence[str]) -> List[Completion]: ...
+
+    def _usable_reply_check(self, texts: Sequence[str]) -> Callable[[Completion], bool]:
+        """Decides which saved replies a run reuses, so a dry run must ask it too, or it will count requests as free."""
+        if len(texts) > 1:
+            return lambda reply: not reply.is_empty()
+        return lambda reply: self._single_reply_reader.read(reply.text) != ""
+
+
+class LLMBatchTranslator(BatchTranslator):
+    def __init__(
+        self,
+        client: CompletionClient,
+        request_sender: RequestSender,
+        message_builder: TranslationMessageBuilder,
+        single_reply_reader: SingleReplyReader,
+        want_logprobs: bool,
+    ) -> None:
+        super().__init__(request_sender, message_builder, single_reply_reader, want_logprobs)
+        self._client = client
+
+    def translate(self, texts: Sequence[str]) -> List[Completion]:
+        """Recovers from a miscounted reply by correcting, then halving the batch, then falling
+        back to one request per segment. Only that last case can carry log probabilities, since a
+        batched reply's token stream cannot be split per segment."""
+        if len(texts) == 1:
+            return [self._translate_alone(texts[0])]
+        translations = self._translate_together(texts)
+        if translations is not None:
+            return [Completion(translation) for translation in translations]
+
+        LOGGER.warning(
+            "Could not read %d translations from the model's reply; splitting the batch and retrying.", len(texts)
+        )
+        middle = len(texts) // 2
+        return self.translate(texts[:middle]) + self.translate(texts[middle:])
+
+    def _translate_alone(self, text: str) -> Completion:
+        completion = self._send(self._message_builder.build([text]), [text], self._want_logprobs)
+        translation = self._single_reply_reader.read(completion.text)
+        if translation == completion.text:
+            return completion
+        # The scores still cover the discarded text, so drop them rather than misalign them.
+        return replace(completion, text=translation, token_logprobs=[])
+
+    def _translate_together(self, texts: Sequence[str]) -> Optional[List[str]]:
+        reader = BatchReplyReader(len(texts))
+        messages = self._message_builder.build(texts)
+        response = self._send(messages, texts).text
+        translations = reader.read(response)
+        if translations is not None:
+            return translations
+        return reader.read(self._send(self._build_correction(messages, response, len(texts)), texts).text)
+
+    def _build_correction(
+        self, messages: List[Dict[str, str]], malformed_response: str, num_texts: int
+    ) -> List[Dict[str, str]]:
+        return messages + [
+            {"role": "assistant", "content": malformed_response},
+            {
+                "role": "user",
+                "content": (
+                    f"That reply did not have the required format. Reply again with exactly "
+                    f"{num_texts} lines, one per segment, in the same order, each formatted as "
+                    f"`<number>. <translation>`, and nothing else."
+                ),
+            },
+        ]
+
+    def _send(self, messages: List[Dict[str, str]], texts: Sequence[str], logprobs: bool = False) -> Completion:
+        return self._request_sender.send(self._client, messages, logprobs, self._usable_reply_check(texts))
+
+
+class CopyingTranslator:
+    """Copies the translations that the training corpus already has, so that only the other texts are sent."""
+
+    def __init__(
+        self,
+        memory: TranslationMemory,
+        run_usage: RunUsage,
+        create_batch_translator: Callable[[LLMRequestGroup], BatchTranslator],
+    ) -> None:
+        self._memory = memory
+        self._run_usage = run_usage
+        self._create_batch_translator = create_batch_translator
+
+    def translate(self, texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
+        translations: List[Completion] = [Completion("")] * len(texts)
+        unknown: List[Tuple[int, str]] = []
+        for index, text in enumerate(texts):
+            known = self._memory.translate(text)
+            if known is not None:
+                translations[index] = Completion(known)
+                self._run_usage.add_copied_translation()
+            # Blank segments are verses absent from the source; no request needed.
+            elif text.strip() != "":
+                unknown.append((index, text))
+        if len(unknown) == 0:
+            return translations
+        # Not created any earlier, since that can load the client, which a batch with nothing to send never needs.
+        batch_translator = self._create_batch_translator(request_group)
+        for (index, _), completion in zip(unknown, batch_translator.translate([text for _, text in unknown])):
+            translations[index] = completion
+        return translations
+
+
 class DraftCompletions:
     """The completion of every sentence in every draft, gathered from batches that finish in any order."""
 
@@ -1182,11 +1348,11 @@ class DraftBatch:
 
     def translate(
         self,
-        translate_texts: Callable[[Sequence[str], LLMRequestGroup], List[Completion]],
+        translator: CopyingTranslator,
         completions: DraftCompletions,
     ) -> None:
         completions.add(
-            self._draft_index, self._first_sentence_index, translate_texts(self._sentences, self._request_group)
+            self._draft_index, self._first_sentence_index, translator.translate(self._sentences, self._request_group)
         )
 
     def save_prompts(self) -> None:
@@ -1202,11 +1368,11 @@ class DraftBatchRunner:
     def run(
         self,
         draft_batches: Sequence[DraftBatch],
-        translate_texts: Callable[[Sequence[str], LLMRequestGroup], List[Completion]],
+        translator: CopyingTranslator,
         completions: DraftCompletions,
     ) -> None:
         def translate(draft_batch: DraftBatch) -> DraftBatch:
-            draft_batch.translate(translate_texts, completions)
+            draft_batch.translate(translator, completions)
             return draft_batch
 
         try:
@@ -1483,12 +1649,16 @@ class RemoteLLMModel(NMTModel):
         completions = DraftCompletions(sentences, num_drafts)
         draft_batches = self._create_draft_batches(sentences, num_drafts)
 
-        def translate_texts(texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
-            return self._translate_batch(texts, src_lang, trg_lang, request_group, want_logprobs, run_usage)
+        def create_batch_translator(request_group: LLMRequestGroup) -> BatchTranslator:
+            request_sender = RequestSender(
+                self._reply_reusing_client, request_group, self._describe_request(), run_usage
+            )
+            return self._create_batch_translator(src_lang, trg_lang, request_sender, want_logprobs)
 
+        translator = CopyingTranslator(self._get_translation_memory(), run_usage, create_batch_translator)
         with self._saved_replies_session():
             try:
-                DraftBatchRunner(self._config.get_concurrency()).run(draft_batches, translate_texts, completions)
+                DraftBatchRunner(self._config.get_concurrency()).run(draft_batches, translator, completions)
             except Exception:
                 self._log_failure(run_usage)
                 raise
@@ -1532,106 +1702,22 @@ class RemoteLLMModel(NMTModel):
         segments = f"{completions.count_sentences():,} segments"
         return segments if source is None else f"{source.name} ({segments})"
 
-    def _translate_batch(
-        self,
-        texts: Sequence[str],
-        src_lang: Language,
-        trg_lang: Language,
-        request_group: LLMRequestGroup,
-        want_logprobs: bool = False,
-        run_usage: Optional[RunUsage] = None,
-    ) -> List[Completion]:
-        memory = self._get_translation_memory()
-        translations: List[Completion] = [Completion("")] * len(texts)
-        unknown: List[Tuple[int, str]] = []
-        for index, text in enumerate(texts):
-            known = memory.translate(text)
-            if known is not None:
-                translations[index] = Completion(known)
-                if run_usage is not None:
-                    run_usage.add_copied_translation()
-            # Blank segments are verses absent from the source; no request needed.
-            elif text.strip() != "":
-                unknown.append((index, text))
-        if len(unknown) == 0:
-            return translations
-        completed = self._complete_texts(
-            [text for _, text in unknown], src_lang, trg_lang, request_group, want_logprobs, run_usage
+    def _create_batch_translator(
+        self, src_lang: Language, trg_lang: Language, request_sender: RequestSender, want_logprobs: bool
+    ) -> BatchTranslator:
+        message_builder = self._create_message_builder(src_lang, trg_lang)
+        return LLMBatchTranslator(
+            self._get_client(),
+            request_sender,
+            message_builder,
+            self._create_single_reply_reader(trg_lang),
+            want_logprobs,
         )
-        for (index, _), completion in zip(unknown, completed):
-            translations[index] = completion
-        return translations
 
-    def _complete_texts(
-        self,
-        texts: Sequence[str],
-        src_lang: Language,
-        trg_lang: Language,
-        request_group: LLMRequestGroup,
-        want_logprobs: bool = False,
-        run_usage: Optional[RunUsage] = None,
-    ) -> List[Completion]:
-        """Recovers from a miscounted reply by correcting, then halving the batch, then falling
-        back to one request per segment. Only that last case can carry log probabilities, since a
-        batched reply's token stream cannot be split per segment."""
-        if len(texts) == 1:
-            return [self._complete_single(texts[0], src_lang, trg_lang, request_group, want_logprobs, run_usage)]
+    def _create_message_builder(self, src_lang: Language, trg_lang: Language) -> TranslationMessageBuilder:
+        return TranslationMessageBuilder(self._config, src_lang, trg_lang, self._get_corpus_block(src_lang, trg_lang))
 
-        reader = BatchReplyReader(len(texts))
-        messages = self._build_messages(texts, src_lang, trg_lang)
-        response = self._complete(messages, request_group, run_usage=run_usage).text
-        parsed = reader.read(response)
-        if parsed is None:
-            correction = messages + [
-                {"role": "assistant", "content": response},
-                {
-                    "role": "user",
-                    "content": (
-                        f"That reply did not have the required format. Reply again with exactly "
-                        f"{len(texts)} lines, one per segment, in the same order, each formatted as "
-                        f"`<number>. <translation>`, and nothing else."
-                    ),
-                },
-            ]
-            parsed = reader.read(self._complete(correction, request_group, run_usage=run_usage).text)
-        if parsed is not None:
-            return [Completion(text) for text in parsed]
-
-        LOGGER.warning(
-            "Could not read %d translations from the model's reply; splitting the batch and retrying.", len(texts)
-        )
-        middle = len(texts) // 2
-        return self._complete_texts(
-            texts[:middle], src_lang, trg_lang, request_group, want_logprobs, run_usage
-        ) + self._complete_texts(texts[middle:], src_lang, trg_lang, request_group, want_logprobs, run_usage)
-
-    def _complete_single(
-        self,
-        text: str,
-        src_lang: Language,
-        trg_lang: Language,
-        request_group: LLMRequestGroup,
-        want_logprobs: bool = False,
-        run_usage: Optional[RunUsage] = None,
-    ) -> Completion:
-        messages = self._build_messages([text], src_lang, trg_lang)
-        completion = self._complete(
-            messages, request_group, want_logprobs, run_usage, self._usable_reply_check([text], trg_lang)
-        )
-        translation = self._single_reply_reader(trg_lang).read(completion.text)
-        if translation == completion.text:
-            return completion
-        # The scores still cover the discarded text, so drop them rather than misalign them.
-        return replace(completion, text=translation, token_logprobs=[])
-
-    def _usable_reply_check(self, texts: Sequence[str], trg_lang: Language) -> Callable[[Completion], bool]:
-        """Decides which saved replies a run reuses, so a dry run must ask it too, or it will count requests as free."""
-        if len(texts) > 1:
-            return lambda reply: not reply.is_empty()
-        reader = self._single_reply_reader(trg_lang)
-        return lambda reply: reader.read(reply.text) != ""
-
-    def _single_reply_reader(self, trg_lang: Language) -> SingleReplyReader:
+    def _create_single_reply_reader(self, trg_lang: Language) -> SingleReplyReader:
         return SingleReplyReader(TranslationLabelRemover(trg_lang.name), self._get_target_profile())
 
     def _get_target_profile(self) -> TargetLanguageProfile:
@@ -1652,35 +1738,6 @@ class RemoteLLMModel(NMTModel):
                 )
             return self._translation_memory
 
-    def _complete(
-        self,
-        messages: List[Dict[str, str]],
-        request_group: LLMRequestGroup,
-        logprobs: bool = False,
-        run_usage: Optional[RunUsage] = None,
-        usable: Callable[[Completion], bool] = lambda reply: not reply.is_empty(),
-    ) -> Completion:
-        return self._complete_using(self._get_client(), messages, request_group, logprobs, run_usage, usable)
-
-    def _complete_using(
-        self,
-        client: CompletionClient,
-        messages: List[Dict[str, str]],
-        request_group: LLMRequestGroup,
-        logprobs: bool = False,
-        run_usage: Optional[RunUsage] = None,
-        usable: Callable[[Completion], bool] = lambda reply: not reply.is_empty(),
-    ) -> Completion:
-        """Send one request, counting it against the run's totals."""
-        recording_client = RecordingCompletionClient(client, request_group, self._describe_request())
-        if self._reply_reusing_client is None:
-            completion = recording_client.complete(messages, logprobs)
-        else:
-            completion = self._reply_reusing_client.complete(recording_client, messages, logprobs, usable)
-        if run_usage is not None:
-            completion.count_in(run_usage)
-        return completion
-
     def _describe_request(self) -> LLMRequestDescription:
         settings = self._config.create_completion_settings()
         # The LiteLLM options are left out, because they can hold an API key.
@@ -1689,14 +1746,6 @@ class RemoteLLMModel(NMTModel):
             self._config.model,
             {"temperature": settings.temperature, "max_new_tokens": settings.max_new_tokens},
         )
-
-    def _build_messages(self, texts: Sequence[str], src_lang: Language, trg_lang: Language) -> List[Dict[str, str]]:
-        corpus_block = self._get_corpus_block(src_lang, trg_lang)
-        examples = [] if corpus_block else self._retrieve_examples(texts)
-        return self._config.build_messages(texts, examples, src_lang, trg_lang, corpus_block)
-
-    def _retrieve_examples(self, texts: Sequence[str]) -> List[Example]:
-        return self._config.get_infer_prompt_builder().select_examples("\n".join(texts))
 
 
 class EstimatingCompletionClient(CompletionClient):
@@ -1708,6 +1757,26 @@ class EstimatingCompletionClient(CompletionClient):
 
     def complete(self, messages: List[Dict[str, str]], logprobs: bool = False) -> Completion:
         return Completion("", usage=self._estimator.estimate(messages, self._texts))
+
+
+class EstimatingBatchTranslator(BatchTranslator):
+    def __init__(
+        self,
+        estimator: UsageEstimator,
+        request_sender: RequestSender,
+        message_builder: TranslationMessageBuilder,
+        single_reply_reader: SingleReplyReader,
+        want_logprobs: bool,
+    ) -> None:
+        super().__init__(request_sender, message_builder, single_reply_reader, want_logprobs)
+        self._estimator = estimator
+
+    def translate(self, texts: Sequence[str]) -> List[Completion]:
+        estimating_client = EstimatingCompletionClient(self._estimator, texts)
+        self._request_sender.send(
+            estimating_client, self._message_builder.build(texts), self._want_logprobs, self._usable_reply_check(texts)
+        )
+        return [Completion("") for _ in texts]
 
 
 class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
@@ -1762,26 +1831,17 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
         # One record, so that nothing logged alongside can come between the table's rows.
         LOGGER.info(table.render())
 
-    def _complete_texts(
-        self,
-        texts: Sequence[str],
-        src_lang: Language,
-        trg_lang: Language,
-        request_group: LLMRequestGroup,
-        want_logprobs: bool = False,
-        run_usage: Optional[RunUsage] = None,
-    ) -> List[Completion]:
-        messages = self._build_messages(texts, src_lang, trg_lang)
-        estimating_client = EstimatingCompletionClient(self._get_estimator(), texts)
-        self._complete_using(
-            estimating_client,
-            messages,
-            request_group,
+    def _create_batch_translator(
+        self, src_lang: Language, trg_lang: Language, request_sender: RequestSender, want_logprobs: bool
+    ) -> BatchTranslator:
+        message_builder = self._create_message_builder(src_lang, trg_lang)
+        return EstimatingBatchTranslator(
+            self._get_estimator(),
+            request_sender,
+            message_builder,
+            self._create_single_reply_reader(trg_lang),
             want_logprobs,
-            run_usage,
-            self._usable_reply_check(texts, trg_lang),
         )
-        return [Completion("") for _ in texts]
 
     def _get_estimator(self) -> UsageEstimator:
         # Taken before the lock, which _get_client() also acquires.
