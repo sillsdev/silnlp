@@ -1079,7 +1079,7 @@ def test_run_creates_experiments(request_dir: Path, tmp_path: Path, capsys, sele
             {"books": "MAT", "src_project": "HINCLBSI", "checkpoint": 5000},
         ],
         "quality_estimation": True,
-        "postprocess": [{"paragraph_behavior": "place"}],
+        "options": [{"paragraph_behavior": "place"}],
     }
 
     # Running again creates nothing (identical configs already exist), but the
