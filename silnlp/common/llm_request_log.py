@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Type
+from typing import Any, Dict, List, Mapping, Optional, Sequence, TextIO, Tuple, Type
 
 LOGGER = logging.getLogger(__name__)
 
@@ -113,7 +113,12 @@ class NullLLMRequestRecord(LLMRequestRecord):
         pass
 
 
-class LLMRequestLog(AbstractContextManager["LLMRequestLog"], ABC):
+class LLMRequestEntries(ABC):
+    @abstractmethod
+    def append(self, entry: LLMRequestEntry) -> None: ...
+
+
+class LLMRequestLog(LLMRequestEntries, AbstractContextManager["LLMRequestLog"]):
     """Where every feature that uses an LLM records what it sends, so that one option covers them all."""
 
     @classmethod
@@ -123,21 +128,18 @@ class LLMRequestLog(AbstractContextManager["LLMRequestLog"], ABC):
         return DryRunLLMRequestLog(exp_dir) if dry_run else FileLLMRequestLog(exp_dir)
 
     def start_request(self, description: LLMRequestDescription, prompt: LLMPrompt) -> LLMRequestRecord:
-        return self.create_record(description, prompt, self.append)
+        return self.create_record(description, prompt, self)
 
     def create_group(self) -> "LLMRequestGroup":
         return LLMRequestGroup(self)
 
     @abstractmethod
     def create_record(
-        self, description: LLMRequestDescription, prompt: LLMPrompt, save: Callable[[LLMRequestEntry], None]
+        self, description: LLMRequestDescription, prompt: LLMPrompt, entries: LLMRequestEntries
     ) -> LLMRequestRecord: ...
 
-    @abstractmethod
-    def append(self, entry: LLMRequestEntry) -> None: ...
 
-
-class LLMRequestGroup:
+class LLMRequestGroup(LLMRequestEntries):
     """A holder for related requests, so that requests sent at the same time can be saved in a logical order."""
 
     def __init__(self, request_log: LLMRequestLog) -> None:
@@ -145,7 +147,10 @@ class LLMRequestGroup:
         self._entries: List[LLMRequestEntry] = []
 
     def start_request(self, description: LLMRequestDescription, prompt: LLMPrompt) -> LLMRequestRecord:
-        return self._request_log.create_record(description, prompt, self._entries.append)
+        return self._request_log.create_record(description, prompt, self)
+
+    def append(self, entry: LLMRequestEntry) -> None:
+        self._entries.append(entry)
 
     def save(self) -> None:
         for entry in self._entries:
@@ -155,7 +160,7 @@ class LLMRequestGroup:
 
 class NullLLMRequestLog(LLMRequestLog):
     def create_record(
-        self, description: LLMRequestDescription, prompt: LLMPrompt, save: Callable[[LLMRequestEntry], None]
+        self, description: LLMRequestDescription, prompt: LLMPrompt, entries: LLMRequestEntries
     ) -> LLMRequestRecord:
         return NullLLMRequestRecord()
 
@@ -183,12 +188,12 @@ class FileLLMRequestLog(LLMRequestLog):
         self._lock = threading.Lock()
 
     def create_record(
-        self, description: LLMRequestDescription, prompt: LLMPrompt, save: Callable[[LLMRequestEntry], None]
+        self, description: LLMRequestDescription, prompt: LLMPrompt, entries: LLMRequestEntries
     ) -> LLMRequestRecord:
         entry = LLMRequestEntry()
         description.add_to(entry)
         prompt.add_to(entry)
-        return self._create_record_of(entry, save)
+        return self._create_record_of(entry, entries)
 
     def append(self, entry: LLMRequestEntry) -> None:
         with self._lock:
@@ -214,8 +219,8 @@ class FileLLMRequestLog(LLMRequestLog):
                 self._path,
             )
 
-    def _create_record_of(self, entry: LLMRequestEntry, save: Callable[[LLMRequestEntry], None]) -> LLMRequestRecord:
-        return FileLLMRequestRecord(entry, save)
+    def _create_record_of(self, entry: LLMRequestEntry, entries: LLMRequestEntries) -> LLMRequestRecord:
+        return FileLLMRequestRecord(entry, entries)
 
     def _replace_file(self) -> TextIO:
         """Not called until there is a prompt, so that a run which reuses another's replies keeps its prompts too."""
@@ -227,17 +232,17 @@ class FileLLMRequestLog(LLMRequestLog):
 
 
 class DryRunLLMRequestLog(FileLLMRequestLog):
-    def _create_record_of(self, entry: LLMRequestEntry, save: Callable[[LLMRequestEntry], None]) -> LLMRequestRecord:
-        return DryRunLLMRequestRecord(entry, save)
+    def _create_record_of(self, entry: LLMRequestEntry, entries: LLMRequestEntries) -> LLMRequestRecord:
+        return DryRunLLMRequestRecord(entry, entries)
 
     def _describe_contents(self, prompt_count: str) -> str:
         return f"{prompt_count} prompts that this dry run built but did not send"
 
 
 class FileLLMRequestRecord(LLMRequestRecord):
-    def __init__(self, entry: LLMRequestEntry, save: Callable[[LLMRequestEntry], None]) -> None:
+    def __init__(self, entry: LLMRequestEntry, entries: LLMRequestEntries) -> None:
         self._entry = entry
-        self._save = save
+        self._entries = entries
         self._start_time = time.monotonic()
         entry.add_field("Sent", f"{datetime.now().astimezone():%Y-%m-%d %H:%M:%S %Z}")
 
@@ -246,12 +251,12 @@ class FileLLMRequestRecord(LLMRequestRecord):
         for number, response in enumerate(responses, 1):
             label = "response" if len(responses) == 1 else f"response {number} of {len(responses)}"
             self._entry.add_section(label, response if response != "" else "(empty)")
-        self._save(self._entry)
+        self._entries.append(self._entry)
 
     def save_with_error(self, error: Exception) -> None:
         self._entry.add_field("Failed", self._describe_time_taken())
         self._entry.add_section("error", f"{type(error).__name__}: {error}")
-        self._save(self._entry)
+        self._entries.append(self._entry)
 
     def _describe_time_taken(self) -> str:
         return f"after {time.monotonic() - self._start_time:.1f} seconds"
@@ -260,13 +265,13 @@ class FileLLMRequestRecord(LLMRequestRecord):
 class DryRunLLMRequestRecord(LLMRequestRecord):
     """Saved without a response, since whatever answers a dry run's requests is only a placeholder."""
 
-    def __init__(self, entry: LLMRequestEntry, save: Callable[[LLMRequestEntry], None]) -> None:
+    def __init__(self, entry: LLMRequestEntry, entries: LLMRequestEntries) -> None:
         self._entry = entry
-        self._save = save
+        self._entries = entries
         entry.add_field("Sent", f"no, this was a dry run at {datetime.now().astimezone():%Y-%m-%d %H:%M:%S %Z}")
 
     def save_with_responses(self, responses: Sequence[str]) -> None:
-        self._save(self._entry)
+        self._entries.append(self._entry)
 
     def save_with_error(self, error: Exception) -> None:
-        self._save(self._entry)
+        self._entries.append(self._entry)

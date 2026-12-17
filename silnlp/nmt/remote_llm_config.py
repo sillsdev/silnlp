@@ -686,6 +686,24 @@ class ReadOnlySavedReplies(SavedReplies):
         pass
 
 
+class ReplyCheck(ABC):
+    @abstractmethod
+    def is_usable(self, reply: Completion) -> bool: ...
+
+
+class NonEmptyReplyCheck(ReplyCheck):
+    def is_usable(self, reply: Completion) -> bool:
+        return not reply.is_empty()
+
+
+class SingleReplyCheck(ReplyCheck):
+    def __init__(self, reader: SingleReplyReader) -> None:
+        self._reader = reader
+
+    def is_usable(self, reply: Completion) -> bool:
+        return self._reader.read(reply.text) != ""
+
+
 class ReplyReusingClient:
     """Answers a request from a reply an earlier run saved, if there is one, and saves each new reply."""
 
@@ -704,16 +722,16 @@ class ReplyReusingClient:
         client: CompletionClient,
         messages: List[Dict[str, str]],
         logprobs: bool,
-        usable: Callable[[Completion], bool],
+        reply_check: ReplyCheck,
     ) -> Completion:
         key = self._key(messages, logprobs)
         occurrence, saved = self._saved.claim(key)
 
-        if saved is not None and usable(saved):
+        if saved is not None and reply_check.is_usable(saved):
             return replace(saved, reused=True)
         completion = client.complete(messages, logprobs)
 
-        if usable(completion):
+        if reply_check.is_usable(completion):
             self._saved.save(key, occurrence, completion)
         return completion
 
@@ -791,6 +809,45 @@ class LiteLLMCompletionClientFactory(CompletionClientFactory):
         if self._profile_catalog is None:
             self._profile_catalog = HostedModelProfileCatalog.create_standard(litellm)
         return self._profile_catalog.find(model)
+
+
+class SharedCompletionClient:
+    """Creates the client on first use only, since that can load LiteLLM, which a run that sends nothing never needs."""
+
+    def __init__(self, factory: CompletionClientFactory, config: "RemoteLLMConfig") -> None:
+        self._factory = factory
+        self._config = config
+        self._client: Optional[CompletionClient] = None
+        # Requests run on a thread pool.
+        self._lock = threading.Lock()
+
+    def create(self) -> CompletionClient:
+        """The same client on every call."""
+        with self._lock:
+            if self._client is None:
+                self._client = self._factory.create(self._config)
+            return self._client
+
+
+class CorpusSizeCheck:
+    def __init__(self, max_context_tokens: int) -> None:
+        self._max_context_tokens = max_context_tokens
+
+    def check(self, corpus_tokens: Optional[int]) -> None:
+        if corpus_tokens is None:
+            LOGGER.warning(
+                "The training corpus's tokens could not be counted, so it is not checked against "
+                "infer.max_context_tokens (%d).",
+                self._max_context_tokens,
+            )
+        elif corpus_tokens > self._max_context_tokens:
+            LOGGER.warning(
+                "The training corpus is %d tokens, which exceeds infer.max_context_tokens (%d). "
+                "Requests may be rejected for exceeding the model's context window. Lower "
+                "infer.prompt.num_examples so that only the most relevant examples are sent.",
+                corpus_tokens,
+                self._max_context_tokens,
+            )
 
 
 class BatchPromptBuilder(PromptBuilder[PromptMessages]):
@@ -1139,16 +1196,38 @@ class RemoteLLMConfig(LLMConfig[PromptMessages]):
         return DryRunRemoteLLMModel(self, completion_client_factory, request_log)
 
 
+class CorpusBlock:
+    """The whole corpus, for the system message, when num_examples covers all of it."""
+
+    def __init__(self, config: RemoteLLMConfig, client: SharedCompletionClient) -> None:
+        self._config = config
+        self._client = client
+        self._rendered: Optional[str] = None
+        # Requests run on a thread pool.
+        self._lock = threading.Lock()
+
+    def render(self, src_lang: Language, trg_lang: Language) -> Optional[str]:
+        builder = self._config.get_infer_prompt_builder()
+        if not builder.covers_whole_pool():
+            return None
+        # Taken before the lock, which creating the client also acquires.
+        client = self._client.create()
+        with self._lock:
+            if self._rendered is None:
+                rendered = builder.render_pool(src_lang, trg_lang)
+                CorpusSizeCheck(self._config.get_max_context_tokens()).check(client.count_tokens(rendered))
+                self._rendered = self._config.build_corpus_block(rendered)
+            return self._rendered
+
+
 class RequestSender:
     def __init__(
         self,
         reply_reusing_client: Optional[ReplyReusingClient],
-        request_group: LLMRequestGroup,
         request_description: LLMRequestDescription,
         run_usage: RunUsage,
     ) -> None:
         self._reply_reusing_client = reply_reusing_client
-        self._request_group = request_group
         self._request_description = request_description
         self._run_usage = run_usage
 
@@ -1156,21 +1235,22 @@ class RequestSender:
         self,
         client: CompletionClient,
         messages: List[Dict[str, str]],
+        request_group: LLMRequestGroup,
         logprobs: bool,
-        usable: Callable[[Completion], bool],
+        reply_check: ReplyCheck,
     ) -> Completion:
-        recording_client = RecordingCompletionClient(client, self._request_group, self._request_description)
+        recording_client = RecordingCompletionClient(client, request_group, self._request_description)
         if self._reply_reusing_client is None:
             completion = recording_client.complete(messages, logprobs)
         else:
-            completion = self._reply_reusing_client.complete(recording_client, messages, logprobs, usable)
+            completion = self._reply_reusing_client.complete(recording_client, messages, logprobs, reply_check)
         completion.count_in(self._run_usage)
         return completion
 
 
 class TranslationMessageBuilder:
     def __init__(
-        self, config: RemoteLLMConfig, src_lang: Language, trg_lang: Language, corpus_block: Optional[str]
+        self, config: RemoteLLMConfig, src_lang: Language, trg_lang: Language, corpus_block: CorpusBlock
     ) -> None:
         self._config = config
         self._src_lang = src_lang
@@ -1178,8 +1258,9 @@ class TranslationMessageBuilder:
         self._corpus_block = corpus_block
 
     def build(self, texts: Sequence[str]) -> List[Dict[str, str]]:
-        examples = [] if self._corpus_block else self._select_examples(texts)
-        return self._config.build_messages(texts, examples, self._src_lang, self._trg_lang, self._corpus_block)
+        corpus_block = self._corpus_block.render(self._src_lang, self._trg_lang)
+        examples = [] if corpus_block else self._select_examples(texts)
+        return self._config.build_messages(texts, examples, self._src_lang, self._trg_lang, corpus_block)
 
     def _select_examples(self, texts: Sequence[str]) -> List[Example]:
         return self._config.get_infer_prompt_builder().select_examples("\n".join(texts))
@@ -1199,19 +1280,19 @@ class BatchTranslator(ABC):
         self._want_logprobs = want_logprobs
 
     @abstractmethod
-    def translate(self, texts: Sequence[str]) -> List[Completion]: ...
+    def translate(self, texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]: ...
 
-    def _usable_reply_check(self, texts: Sequence[str]) -> Callable[[Completion], bool]:
+    def _choose_reply_check(self, texts: Sequence[str]) -> ReplyCheck:
         """Decides which saved replies a run reuses, so a dry run must ask it too, or it will count requests as free."""
         if len(texts) > 1:
-            return lambda reply: not reply.is_empty()
-        return lambda reply: self._single_reply_reader.read(reply.text) != ""
+            return NonEmptyReplyCheck()
+        return SingleReplyCheck(self._single_reply_reader)
 
 
 class LLMBatchTranslator(BatchTranslator):
     def __init__(
         self,
-        client: CompletionClient,
+        client: SharedCompletionClient,
         request_sender: RequestSender,
         message_builder: TranslationMessageBuilder,
         single_reply_reader: SingleReplyReader,
@@ -1220,13 +1301,13 @@ class LLMBatchTranslator(BatchTranslator):
         super().__init__(request_sender, message_builder, single_reply_reader, want_logprobs)
         self._client = client
 
-    def translate(self, texts: Sequence[str]) -> List[Completion]:
+    def translate(self, texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
         """Recovers from a miscounted reply by correcting, then halving the batch, then falling
         back to one request per segment. Only that last case can carry log probabilities, since a
         batched reply's token stream cannot be split per segment."""
         if len(texts) == 1:
-            return [self._translate_alone(texts[0])]
-        translations = self._translate_together(texts)
+            return [self._translate_alone(texts[0], request_group)]
+        translations = self._translate_together(texts, request_group)
         if translations is not None:
             return [Completion(translation) for translation in translations]
 
@@ -1234,24 +1315,25 @@ class LLMBatchTranslator(BatchTranslator):
             "Could not read %d translations from the model's reply; splitting the batch and retrying.", len(texts)
         )
         middle = len(texts) // 2
-        return self.translate(texts[:middle]) + self.translate(texts[middle:])
+        return self.translate(texts[:middle], request_group) + self.translate(texts[middle:], request_group)
 
-    def _translate_alone(self, text: str) -> Completion:
-        completion = self._send(self._message_builder.build([text]), [text], self._want_logprobs)
+    def _translate_alone(self, text: str, request_group: LLMRequestGroup) -> Completion:
+        completion = self._send(self._message_builder.build([text]), [text], request_group, self._want_logprobs)
         translation = self._single_reply_reader.read(completion.text)
         if translation == completion.text:
             return completion
         # The scores still cover the discarded text, so drop them rather than misalign them.
         return replace(completion, text=translation, token_logprobs=[])
 
-    def _translate_together(self, texts: Sequence[str]) -> Optional[List[str]]:
+    def _translate_together(self, texts: Sequence[str], request_group: LLMRequestGroup) -> Optional[List[str]]:
         reader = BatchReplyReader(len(texts))
         messages = self._message_builder.build(texts)
-        response = self._send(messages, texts).text
+        response = self._send(messages, texts, request_group).text
         translations = reader.read(response)
         if translations is not None:
             return translations
-        return reader.read(self._send(self._build_correction(messages, response, len(texts)), texts).text)
+        correction = self._build_correction(messages, response, len(texts))
+        return reader.read(self._send(correction, texts, request_group).text)
 
     def _build_correction(
         self, messages: List[Dict[str, str]], malformed_response: str, num_texts: int
@@ -1268,8 +1350,15 @@ class LLMBatchTranslator(BatchTranslator):
             },
         ]
 
-    def _send(self, messages: List[Dict[str, str]], texts: Sequence[str], logprobs: bool = False) -> Completion:
-        return self._request_sender.send(self._client, messages, logprobs, self._usable_reply_check(texts))
+    def _send(
+        self,
+        messages: List[Dict[str, str]],
+        texts: Sequence[str],
+        request_group: LLMRequestGroup,
+        logprobs: bool = False,
+    ) -> Completion:
+        reply_check = self._choose_reply_check(texts)
+        return self._request_sender.send(self._client.create(), messages, request_group, logprobs, reply_check)
 
 
 class CopyingTranslator:
@@ -1279,11 +1368,11 @@ class CopyingTranslator:
         self,
         memory: TranslationMemory,
         run_usage: RunUsage,
-        create_batch_translator: Callable[[LLMRequestGroup], BatchTranslator],
+        batch_translator: BatchTranslator,
     ) -> None:
         self._memory = memory
         self._run_usage = run_usage
-        self._create_batch_translator = create_batch_translator
+        self._batch_translator = batch_translator
 
     def translate(self, texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
         translations: List[Completion] = [Completion("")] * len(texts)
@@ -1298,9 +1387,8 @@ class CopyingTranslator:
                 unknown.append((index, text))
         if len(unknown) == 0:
             return translations
-        # Not created any earlier, since that can load the client, which a batch with nothing to send never needs.
-        batch_translator = self._create_batch_translator(request_group)
-        for (index, _), completion in zip(unknown, batch_translator.translate([text for _, text in unknown])):
+        completions = self._batch_translator.translate([text for _, text in unknown], request_group)
+        for (index, _), completion in zip(unknown, completions):
             translations[index] = completion
         return translations
 
@@ -1407,8 +1495,8 @@ class RemoteLLMModel(NMTModel):
         self._config: RemoteLLMConfig = config
         self._request_log = request_log if request_log is not None else NullLLMRequestLog()
         self._client_factory = completion_client_factory or LiteLLMCompletionClientFactory()
-        self._client: Optional[CompletionClient] = None
-        self._corpus_block: Optional[str] = None
+        self._client = SharedCompletionClient(self._client_factory, config)
+        self._corpus_block = CorpusBlock(config, self._client)
         self._target_profile: Optional[TargetLanguageProfile] = None
         self._translation_memory: Optional[TranslationMemory] = None
         # Kept in the experiment folder because experiment.py deletes the run folder after every run.
@@ -1419,8 +1507,6 @@ class RemoteLLMModel(NMTModel):
             if config.infer["reuse_saved_replies"]
             else None
         )
-        # Requests run on a thread pool; guards the members above that are built on first use.
-        self._lock = threading.Lock()
 
     def train(self) -> None:
         """Build the retrieval index; there is no fine-tuning. The index is only a cache, since
@@ -1439,7 +1525,7 @@ class RemoteLLMModel(NMTModel):
                 self._config.language(self._config.get_train_src_iso()),
                 self._config.language(self._config.get_train_trg_iso()),
             )
-            corpus_tokens = self._get_client().count_tokens(rendered)
+            corpus_tokens = self._client.create().count_tokens(rendered)
             info["num_training_pairs"] = summary.corpus_size
             info["corpus_tokens"] = corpus_tokens
             LOGGER.info(
@@ -1447,7 +1533,7 @@ class RemoteLLMModel(NMTModel):
                 summary.corpus_size,
                 corpus_tokens if corpus_tokens is not None else "an unknown number of",
             )
-            self._check_corpus_size(corpus_tokens)
+            CorpusSizeCheck(self._config.get_max_context_tokens()).check(corpus_tokens)
         else:
             self._config.save_example_index(checkpoint_dir)
             info["num_training_pairs"] = summary.corpus_size
@@ -1469,29 +1555,6 @@ class RemoteLLMModel(NMTModel):
     def _checkpoint_dir(self) -> Path:
         return self._config.model_dir / f"checkpoint-{self._CHECKPOINT_STEP}"
 
-    def _check_corpus_size(self, corpus_tokens: Optional[int]) -> None:
-        limit = self._config.get_max_context_tokens()
-        if corpus_tokens is None:
-            LOGGER.warning(
-                "The training corpus's tokens could not be counted, so it is not checked against "
-                "infer.max_context_tokens (%d).",
-                limit,
-            )
-        elif corpus_tokens > limit:
-            LOGGER.warning(
-                "The training corpus is %d tokens, which exceeds infer.max_context_tokens (%d). "
-                "Requests may be rejected for exceeding the model's context window. Lower "
-                "infer.prompt.num_examples so that only the most relevant examples are sent.",
-                corpus_tokens,
-                limit,
-            )
-
-    def _get_client(self) -> CompletionClient:
-        with self._lock:
-            if self._client is None:
-                self._client = self._client_factory.create(self._config)
-            return self._client
-
     def _request_settings(self) -> str:
         """What besides the messages shapes a reply, so that a saved reply is only reused under the same settings."""
         settings = self._config.create_completion_settings()
@@ -1511,20 +1574,6 @@ class RemoteLLMModel(NMTModel):
 
     def _saved_replies_session(self) -> ContextManager[None]:
         return self._reply_reusing_client.session() if self._reply_reusing_client is not None else nullcontext()
-
-    def _get_corpus_block(self, src_lang: Language, trg_lang: Language) -> Optional[str]:
-        """The whole corpus, for the system message, when num_examples covers all of it."""
-        builder = self._config.get_infer_prompt_builder()
-        if not builder.covers_whole_pool():
-            return None
-        # Taken before the lock, which _get_client() also acquires.
-        client = self._get_client()
-        with self._lock:
-            if self._corpus_block is None:
-                rendered = builder.render_pool(src_lang, trg_lang)
-                self._check_corpus_size(client.count_tokens(rendered))
-                self._corpus_block = self._config.build_corpus_block(rendered)
-            return self._corpus_block
 
     def _load_saved_index(self) -> None:
         self._config.check_example_corpora()
@@ -1616,7 +1665,7 @@ class RemoteLLMModel(NMTModel):
                 "to individual segments. Set infer.get_infer_batch_size() to 1, or run without "
                 "--save-confidences."
             )
-        if not self._get_client().supports_logprobs():
+        if not self._client.create().supports_logprobs():
             raise RuntimeError(
                 f"Confidence scores are not available for '{self._config.model}', because the "
                 "provider does not return token log probabilities (Anthropic models never do). "
@@ -1649,13 +1698,9 @@ class RemoteLLMModel(NMTModel):
         completions = DraftCompletions(sentences, num_drafts)
         draft_batches = self._create_draft_batches(sentences, num_drafts)
 
-        def create_batch_translator(request_group: LLMRequestGroup) -> BatchTranslator:
-            request_sender = RequestSender(
-                self._reply_reusing_client, request_group, self._describe_request(), run_usage
-            )
-            return self._create_batch_translator(src_lang, trg_lang, request_sender, want_logprobs)
-
-        translator = CopyingTranslator(self._get_translation_memory(), run_usage, create_batch_translator)
+        request_sender = RequestSender(self._reply_reusing_client, self._describe_request(), run_usage)
+        batch_translator = self._create_batch_translator(src_lang, trg_lang, request_sender, want_logprobs)
+        translator = CopyingTranslator(self._get_translation_memory(), run_usage, batch_translator)
         with self._saved_replies_session():
             try:
                 DraftBatchRunner(self._config.get_concurrency()).run(draft_batches, translator, completions)
@@ -1705,38 +1750,35 @@ class RemoteLLMModel(NMTModel):
     def _create_batch_translator(
         self, src_lang: Language, trg_lang: Language, request_sender: RequestSender, want_logprobs: bool
     ) -> BatchTranslator:
-        message_builder = self._create_message_builder(src_lang, trg_lang)
         return LLMBatchTranslator(
-            self._get_client(),
+            self._client,
             request_sender,
-            message_builder,
+            self._create_message_builder(src_lang, trg_lang),
             self._create_single_reply_reader(trg_lang),
             want_logprobs,
         )
 
     def _create_message_builder(self, src_lang: Language, trg_lang: Language) -> TranslationMessageBuilder:
-        return TranslationMessageBuilder(self._config, src_lang, trg_lang, self._get_corpus_block(src_lang, trg_lang))
+        return TranslationMessageBuilder(self._config, src_lang, trg_lang, self._corpus_block)
 
     def _create_single_reply_reader(self, trg_lang: Language) -> SingleReplyReader:
         return SingleReplyReader(TranslationLabelRemover(trg_lang.name), self._get_target_profile())
 
     def _get_target_profile(self) -> TargetLanguageProfile:
-        with self._lock:
-            if self._target_profile is None:
-                self._target_profile = self._config.get_infer_prompt_builder().create_target_language_profile()
-            return self._target_profile
+        if self._target_profile is None:
+            self._target_profile = self._config.get_infer_prompt_builder().create_target_language_profile()
+        return self._target_profile
 
     def _get_translation_memory(self) -> TranslationMemory:
-        with self._lock:
-            if self._translation_memory is None:
-                # Seeded, so that a rerun or a resumed run picks the same translation.
-                rng = random.Random(self._config.data["seed"])
-                self._translation_memory = (
-                    self._config.get_infer_prompt_builder().create_translation_memory(rng)
-                    if self._config.infer["copy_exact_matches"]
-                    else TranslationMemory([], rng)
-                )
-            return self._translation_memory
+        if self._translation_memory is None:
+            # Seeded, so that a rerun or a resumed run picks the same translation.
+            rng = random.Random(self._config.data["seed"])
+            self._translation_memory = (
+                self._config.get_infer_prompt_builder().create_translation_memory(rng)
+                if self._config.infer["copy_exact_matches"]
+                else TranslationMemory([], rng)
+            )
+        return self._translation_memory
 
     def _describe_request(self) -> LLMRequestDescription:
         settings = self._config.create_completion_settings()
@@ -1759,10 +1801,46 @@ class EstimatingCompletionClient(CompletionClient):
         return Completion("", usage=self._estimator.estimate(messages, self._texts))
 
 
+class SharedUsageEstimator:
+    """Builds the dry run's estimator on first use only, since measuring the corpus's length ratio counts its tokens."""
+
+    def __init__(
+        self, config: RemoteLLMConfig, client: SharedCompletionClient, cost_estimator: RequestCostEstimator
+    ) -> None:
+        self._config = config
+        self._client = client
+        self._cost_estimator = cost_estimator
+        self._estimator: Optional[UsageEstimator] = None
+        # Requests run on a thread pool.
+        self._lock = threading.Lock()
+
+    def create(self) -> UsageEstimator:
+        """The same estimator on every call."""
+        # Taken before the lock, which creating the client also acquires.
+        client = self._client.create()
+        with self._lock:
+            if self._estimator is None:
+                length_ratio = self._config.get_infer_prompt_builder().create_length_ratio(client)
+                LOGGER.info(
+                    "Dry run: nothing is sent to %s. Each reply is estimated at %s.",
+                    self._config.model,
+                    length_ratio.describe(),
+                )
+                self._estimator = UsageEstimator(
+                    client, length_ratio, self._cost_estimator, self._config.get_concurrency()
+                )
+            return self._estimator
+
+    def add_notes_to(self, table: UsageSummaryTable) -> None:
+        with self._lock:
+            if self._estimator is not None:
+                self._estimator.add_notes_to(table)
+
+
 class EstimatingBatchTranslator(BatchTranslator):
     def __init__(
         self,
-        estimator: UsageEstimator,
+        estimator: SharedUsageEstimator,
         request_sender: RequestSender,
         message_builder: TranslationMessageBuilder,
         single_reply_reader: SingleReplyReader,
@@ -1771,11 +1849,11 @@ class EstimatingBatchTranslator(BatchTranslator):
         super().__init__(request_sender, message_builder, single_reply_reader, want_logprobs)
         self._estimator = estimator
 
-    def translate(self, texts: Sequence[str]) -> List[Completion]:
-        estimating_client = EstimatingCompletionClient(self._estimator, texts)
-        self._request_sender.send(
-            estimating_client, self._message_builder.build(texts), self._want_logprobs, self._usable_reply_check(texts)
-        )
+    def translate(self, texts: Sequence[str], request_group: LLMRequestGroup) -> List[Completion]:
+        messages = self._message_builder.build(texts)
+        estimating_client = EstimatingCompletionClient(self._estimator.create(), texts)
+        reply_check = self._choose_reply_check(texts)
+        self._request_sender.send(estimating_client, messages, request_group, self._want_logprobs, reply_check)
         return [Completion("") for _ in texts]
 
 
@@ -1790,8 +1868,7 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
     ) -> None:
         super().__init__(config, completion_client_factory, request_log)
         # Built before any step runs, since even looking the model up could sign in to an account.
-        self._cost_estimator = self._client_factory.create_cost_estimator(config)
-        self._estimator: Optional[UsageEstimator] = None
+        self._estimator = SharedUsageEstimator(config, self._client, self._client_factory.create_cost_estimator(config))
         self._run_usage = RunUsage()
         self._sources_with_finished_predictions: Set[Path] = set()
 
@@ -1819,8 +1896,7 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
     def report_estimate(self) -> None:
         table = UsageSummaryTable(f"Dry run: a real run with {self._config.model} would take")
         self._run_usage.add_rows_to(table)
-        if self._estimator is not None:
-            self._estimator.add_notes_to(table)
+        self._estimator.add_notes_to(table)
         finished_sources = len(self._sources_with_finished_predictions)
         if finished_sources > 0:
             table.add_row(
@@ -1834,27 +1910,10 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
     def _create_batch_translator(
         self, src_lang: Language, trg_lang: Language, request_sender: RequestSender, want_logprobs: bool
     ) -> BatchTranslator:
-        message_builder = self._create_message_builder(src_lang, trg_lang)
         return EstimatingBatchTranslator(
-            self._get_estimator(),
+            self._estimator,
             request_sender,
-            message_builder,
+            self._create_message_builder(src_lang, trg_lang),
             self._create_single_reply_reader(trg_lang),
             want_logprobs,
         )
-
-    def _get_estimator(self) -> UsageEstimator:
-        # Taken before the lock, which _get_client() also acquires.
-        client = self._get_client()
-        with self._lock:
-            if self._estimator is None:
-                length_ratio = self._config.get_infer_prompt_builder().create_length_ratio(client)
-                LOGGER.info(
-                    "Dry run: nothing is sent to %s. Each reply is estimated at %s.",
-                    self._config.model,
-                    length_ratio.describe(),
-                )
-                self._estimator = UsageEstimator(
-                    client, length_ratio, self._cost_estimator, self._config.get_concurrency()
-                )
-            return self._estimator

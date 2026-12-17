@@ -50,6 +50,7 @@ from silnlp.nmt.remote_llm_config import (
     LiteLLMLoader,
     LiteLLMModelName,
     LiteLLMResponse,
+    NonEmptyReplyCheck,
     OpenRouterCompletionClient,
     ReadOnlySavedReplies,
     RecordingCompletionClient,
@@ -59,6 +60,7 @@ from silnlp.nmt.remote_llm_config import (
     RetryingCompletionClient,
     RetryPolicy,
     SavedReplies,
+    SingleReplyCheck,
     SingleReplyReader,
     TokenLogprob,
     TranslationLabelRemover,
@@ -2005,12 +2007,13 @@ def test_a_saved_reply_the_caller_cannot_use_is_asked_for_again(tmp_path: Path):
     path = tmp_path / "replies.jsonl"
     first = ReplyReusingClient(SavedReplies(path), "settings")
     with first.session():
-        first.complete(ScriptedClient(lambda messages: "Spanish:"), [], False, lambda reply: True)
+        first.complete(ScriptedClient(lambda messages: "Spanish:"), [], False, NonEmptyReplyCheck())
 
     resumed = ReplyReusingClient(SavedReplies(path), "settings")
     client = ScriptedClient(lambda messages: "hola")
     with resumed.session():
-        assert resumed.complete(client, [], False, lambda reply: reply.text != "Spanish:").text == "hola"
+        reply_check = SingleReplyCheck(SingleReplyReader(TranslationLabelRemover("Spanish"), TargetLanguageProfile([])))
+        assert resumed.complete(client, [], False, reply_check).text == "hola"
     assert len(client.calls) == 1
 
 

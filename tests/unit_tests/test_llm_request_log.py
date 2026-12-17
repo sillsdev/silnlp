@@ -276,6 +276,15 @@ def test_a_dry_run_says_that_its_prompts_were_not_sent(tmp_path: Path):
     assert re.search(r"^Sent: +no, this was a dry run at \d{4}-\d\d-\d\d", saved_prompts(tmp_path), re.MULTILINE)
 
 
+def test_a_dry_run_request_that_fails_is_saved_without_the_error(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=True) as log:
+        log.start_request(translation_request(), chat("one")).save_with_error(ValueError("no estimate"))
+
+    saved = saved_prompts(tmp_path)
+    assert re.search(r"^----- user message -+\none$", saved, re.MULTILINE)
+    assert "no estimate" not in saved
+
+
 def test_nothing_is_saved_without_the_option(tmp_path: Path, caplog):
     with caplog.at_level("INFO"):
         with LLMRequestLog.create(tmp_path, save_prompts=False, dry_run=False) as log:
