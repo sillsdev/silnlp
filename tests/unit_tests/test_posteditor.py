@@ -1,3 +1,5 @@
+import re
+from pathlib import Path
 from typing import List, Optional, Sequence
 
 import pytest
@@ -5,7 +7,14 @@ from machine.corpora import ScriptureRef, TextRowFlags
 from machine.scripture import ENGLISH_VERSIFICATION, ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.context_verses import SourceVerse, TrainingCorpus, VerseRow
-from silnlp.common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
+from silnlp.common.llm_request_log import LLMRequestDescription, LLMRequestLog, NullLLMRequestLog
+from silnlp.common.posteditor import (
+    DraftPosteditor,
+    MissingApiKeyError,
+    OpenRouterClientFactory,
+    PosteditorFactory,
+    RecordingLlmCompletionClient,
+)
 from silnlp.common.translation_data_structures import (
     SentenceTranslation,
     SentenceTranslationGroup,
@@ -37,10 +46,12 @@ def _create_posteditor(
     training_corpus: Optional[TrainingCorpus] = None,
     source_verses: Sequence[SourceVerse] = (),
     trg_iso: str = "es",
+    request_log: LLMRequestLog = NullLLMRequestLog(),
 ) -> DraftPosteditor:
     posteditor_factory = PosteditorFactory(
         {"max_workers": 1, "context_verses": 1, "segments_per_request": 1, **(settings or {})},
         MockOpenRouterClientFactory(client),
+        request_log,
     )
     return posteditor_factory.create_posteditor(
         "en",
@@ -51,7 +62,9 @@ def _create_posteditor(
 
 
 def _create_posteditor_from(client_factory: OpenRouterClientFactory, settings: dict) -> DraftPosteditor:
-    return PosteditorFactory(settings, client_factory).create_posteditor("en", "es", TrainingCorpus([]), [])
+    return PosteditorFactory(settings, client_factory, NullLLMRequestLog()).create_posteditor(
+        "en", "es", TrainingCorpus([]), []
+    )
 
 
 def _row(vref: str, source: str, target: str) -> VerseRow:
@@ -585,3 +598,79 @@ def test_openrouter_provider_settings_override_the_routing():
 
     assert request_parameters["provider"]["allow_fallbacks"] is True
     assert request_parameters["provider"]["only"] == ["google-vertex/global"]
+
+
+def _saved_prompts(exp_dir: Path) -> str:
+    return (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+
+
+def test_a_postedit_request_is_saved_as_post_editing_with_its_model_and_settings(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        settings = {"model": "openai/gpt-5", "provider": None, "openrouter": {"temperature": 0.2}}
+        _create_posteditor(MockLlmCompletionClient(), settings, request_log=request_log).postedit(
+            REFS[:1], SOURCES[:1], DRAFTS[:1]
+        )
+
+    saved = _saved_prompts(tmp_path)
+    assert re.search(r"^Request type: +post-editing$", saved, re.MULTILINE)
+    assert re.search(r"^Model: +openai/gpt-5$", saved, re.MULTILINE)
+    assert re.search(r"^Settings: +temperature=0.2$", saved, re.MULTILINE)
+
+
+def test_a_postedit_request_is_saved_with_its_prompt_and_response(tmp_path: Path):
+    client = MockLlmCompletionClient()
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        _create_posteditor(client, request_log=request_log).postedit(REFS[:1], SOURCES[:1], DRAFTS[:1])
+
+    saved = _saved_prompts(tmp_path)
+    assert client.requests[0][-1]["content"] in saved
+    assert re.search(r'^----- response -+\n\{"translation": "Texto poseditado."\}$', saved, re.MULTILINE)
+
+
+def test_a_refused_postedit_request_is_saved_with_its_error(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        _create_posteditor(MockLlmCompletionClient(refused_sources=[VERSE_1]), request_log=request_log).postedit(
+            REFS[:1], SOURCES[:1], DRAFTS[:1]
+        )
+
+    assert re.search(
+        r"^----- error -+\nRefusalError: The provider refused the request.$", _saved_prompts(tmp_path), re.MULTILINE
+    )
+
+
+def test_the_postedit_requests_of_a_text_are_in_the_file_once_it_is_postedited(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        _create_posteditor(MockLlmCompletionClient(), request_log=request_log).postedit(REFS, SOURCES, DRAFTS)
+
+        assert _saved_prompts(tmp_path).count("Request type:") == len(REFS)
+
+
+def test_the_client_is_closed_with_the_posteditor():
+    client = MockLlmCompletionClient()
+
+    with _create_posteditor(client):
+        pass
+
+    assert client.closed
+
+
+class WordCountingClient(MockLlmCompletionClient):
+    def supports_logprobs(self) -> bool:
+        return True
+
+    def count_tokens(self, text: str) -> Optional[int]:
+        return len(text.split())
+
+
+def _recording(client: MockLlmCompletionClient) -> RecordingLlmCompletionClient:
+    return RecordingLlmCompletionClient(
+        client, NullLLMRequestLog(), LLMRequestDescription("post-editing", "openai/gpt-5", {})
+    )
+
+
+def test_the_recording_client_supports_logprobs_when_the_client_it_wraps_does():
+    assert _recording(WordCountingClient()).supports_logprobs()
+
+
+def test_the_recording_client_counts_tokens_as_the_client_it_wraps_does():
+    assert _recording(WordCountingClient()).count_tokens("three short words") == 3

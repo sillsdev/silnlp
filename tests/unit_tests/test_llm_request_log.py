@@ -52,6 +52,15 @@ def test_a_saved_request_names_its_type_model_and_settings(tmp_path: Path):
     assert re.search(r"^Settings: +temperature=0.2, max_new_tokens=4096$", saved, re.MULTILINE)
 
 
+def test_a_saved_request_without_settings_says_so(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as log:
+        log.start_request(LLMRequestDescription("post-editing", "a-model", {}), chat("one")).save_with_responses(
+            ["uno"]
+        )
+
+    assert re.search(r"^Settings: +\(none\)$", saved_prompts(tmp_path), re.MULTILINE)
+
+
 def test_a_saved_request_says_when_it_was_sent_and_how_long_the_response_took(tmp_path: Path):
     with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as log:
         save_request(log, "one", "uno")
@@ -142,6 +151,28 @@ def test_groups_are_saved_in_the_order_they_are_asked_to_be_rather_than_answered
         second.save()
 
     assert saved_sources(tmp_path) == ["one", "two"]
+
+
+def test_a_group_saves_its_requests_in_the_order_they_were_sent_rather_than_answered(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as log:
+        group = log.create_group()
+        first = group.start_request(translation_request(), chat("one"))
+        second = group.start_request(translation_request(), chat("two"))
+        second.save_with_responses(["dos"])
+        first.save_with_responses(["uno"])
+        group.save()
+
+    assert saved_sources(tmp_path) == ["one", "two"]
+
+
+def test_a_group_leaves_out_a_request_that_was_not_answered_when_it_was_saved(tmp_path: Path):
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as log:
+        group = log.create_group()
+        group.start_request(translation_request(), chat("one"))
+        save_request(group, "two", "dos")
+        group.save()
+
+    assert saved_sources(tmp_path) == ["two"]
 
 
 def test_the_requests_of_a_group_stay_together(tmp_path: Path):

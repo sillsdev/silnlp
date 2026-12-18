@@ -8,7 +8,7 @@ import yaml
 
 from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
-from ..common.llm_request_log import LLMRequestLog
+from ..common.llm_request_log import LLMRequestLog, NullLLMRequestLog
 from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
@@ -42,6 +42,7 @@ class SILExperiment:
     test_all_checkpoints: bool = False
     test_passage_consistency: bool = False
     completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
+    request_log: LLMRequestLog = NullLLMRequestLog()
 
     def __post_init__(self):
         self.rev_hash = get_git_revision_hash()
@@ -92,6 +93,7 @@ class SILExperiment:
             force_infer=self.force_infer,
             postedit_config=PosteditConfig({"passage_consistency": self.test_passage_consistency}),
             completion_client_factory=self.completion_client_factory,
+            request_log=self.request_log,
         )
 
     def translate(self):
@@ -125,6 +127,7 @@ class SILExperiment:
                 model=self.model,
                 environment=self.environment,
                 completion_client_factory=self.completion_client_factory,
+                request_log=self.request_log,
             )
 
             if "tags" in translate_config and isinstance(translate_config["tags"], list):
@@ -332,6 +335,7 @@ def main() -> None:
         test_all_checkpoints=args.test_all_checkpoints,
         test_passage_consistency=args.test_passage_consistency,
         completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+        request_log=request_log,
     )
 
     if args.train and not args.save_checkpoints:

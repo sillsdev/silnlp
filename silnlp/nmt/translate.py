@@ -127,6 +127,8 @@ class TranslationTask:
     dry_run: bool = False
     completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
     save_prompts: bool = False
+    # The log of the larger run that a model passed in belongs to
+    request_log: LLMRequestLog = NullLLMRequestLog()
 
     def translate_books(
         self,
@@ -142,7 +144,7 @@ class TranslationTask:
         vref: bool = False,
     ) -> None:
         book_nums = get_chapters(books)
-        translator, config, step_str = self._init_translation_task(
+        translator, config, step_str, request_log = self._init_translation_task(
             experiment_suffix=f"_{self.checkpoint}_{[book_number_to_id(book) for book in book_nums.keys()]}"
         )
         confidence_files: List[Path] = []
@@ -188,6 +190,7 @@ class TranslationTask:
                 stack,
                 config,
                 translator,
+                request_log,
                 draft_options,
                 get_iso(src_project_dir),
                 trg_iso,
@@ -244,7 +247,7 @@ class TranslationTask:
         tags: Optional[List[str]] = None,
         vref: bool = False,
     ) -> None:
-        translator, config, step_str = self._init_translation_task(
+        translator, config, step_str, request_log = self._init_translation_task(
             experiment_suffix=f"_{self.checkpoint}_{os.path.basename(src)}"
         )
         confidence_files: List[Path] = []
@@ -325,6 +328,7 @@ class TranslationTask:
                             stack,
                             config,
                             translator,
+                            request_log,
                             draft_options,
                             src_iso,
                             trg_iso,
@@ -360,6 +364,7 @@ class TranslationTask:
         stack: ExitStack,
         config: Config,
         translator: Translator,
+        request_log: LLMRequestLog,
         draft_options: Optional[DraftOptions],
         src_iso: str,
         trg_iso: str,
@@ -370,7 +375,9 @@ class TranslationTask:
             or not translator.produces_translations()
         ):
             return None
-        posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {}, self.completion_client_factory)
+        posteditor_factory = PosteditorFactory(
+            config.infer.get("posteditor") or {}, self.completion_client_factory, request_log
+        )
         training_corpus = TrainingCorpus(PosteditExperimentData(config).load_training_rows())
         try:
             # Only the text being translated supplies the verses around a verse, as other source text may differ
@@ -379,7 +386,7 @@ class TranslationTask:
             LOGGER.warning(f"Skipping post-editing: {error}")
             return None
 
-    def _init_translation_task(self, experiment_suffix: str) -> Tuple[Translator, Config, str]:
+    def _init_translation_task(self, experiment_suffix: str) -> Tuple[Translator, Config, str, LLMRequestLog]:
         clearml = SILClearML(
             self.name,
             self.clearml_queue,
@@ -393,16 +400,18 @@ class TranslationTask:
 
         clearml.config.set_seed()
 
-        request_log = LLMRequestLog.create(clearml.config.exp_dir, self.save_prompts, self.dry_run)
-        # A model passed in belongs to a larger run, which reports any estimate and saves any prompts itself.
+        # A model passed in belongs to a larger run, which reports any estimate and closes its log itself.
         if self.model is not None:
             model = self.model
+            request_log = self.request_log
             translator = NMTTranslator(model, self.checkpoint, self.environment)
         elif self.dry_run:
+            request_log = LLMRequestLog.create(clearml.config.exp_dir, self.save_prompts, self.dry_run)
             dry_run_model = clearml.config.create_dry_run_model(request_log=request_log)
             model = dry_run_model
             translator = DryRunTranslator(dry_run_model, self.checkpoint, self.environment, request_log)
         else:
+            request_log = LLMRequestLog.create(clearml.config.exp_dir, self.save_prompts, self.dry_run)
             model = clearml.config.create_model(request_log=request_log)
             translator = NMTTranslator(model, self.checkpoint, self.environment, request_log)
         if clearml.config.model_dir.exists():
@@ -410,7 +419,7 @@ class TranslationTask:
             step_str = "avg" if step == -1 else str(step)
         else:
             step_str = "last"
-        return translator, clearml.config, step_str
+        return translator, clearml.config, step_str, request_log
 
 
 def main() -> None:

@@ -14,7 +14,7 @@ from scipy.stats import gmean
 
 from ..common.environment import SilNlpEnv
 from ..common.linear_regression import perform_enhanced_linear_regression
-from ..common.llm_request_log import LLMRequestLog
+from ..common.llm_request_log import LLMRequestLog, NullLLMRequestLog
 from ..common.posteditor import MissingApiKeyError, OpenRouterClientFactory, PosteditConfig
 from ..common.translator import CONFIDENCE_SUFFIX, TestConfidenceFile
 from ..common.utils import get_git_revision_hash
@@ -651,6 +651,7 @@ def test(
     model: Optional[NMTModel] = None,
     postedit_config: PosteditConfig = PosteditConfig({}),
     completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None),
+    request_log: LLMRequestLog = NullLLMRequestLog(),
 ):
     if not any(config.exp_dir.glob("test*.src.txt")):
         LOGGER.info("No test dataset.")
@@ -675,7 +676,7 @@ def test(
     if postedit_config.is_posteditor_required():
         if PosteditExperimentData(config).is_supported():
             predictions_posteditor = PredictionsPosteditor(
-                config, tokenizer, postedit_config, completion_client_factory
+                config, tokenizer, postedit_config, completion_client_factory, request_log
             )
         else:
             LOGGER.warning(
@@ -946,6 +947,7 @@ def main() -> None:
             model=model,
             postedit_config=PosteditConfig({"passage_consistency": args.passage_consistency}),
             completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+            request_log=request_log,
         )
     if dry_run_model is not None:
         dry_run_model.report_estimate()

@@ -1,6 +1,7 @@
 import csv
 import json
 import math
+import re
 import shutil
 from pathlib import Path
 from typing import Callable, Dict, List
@@ -9,6 +10,7 @@ import pytest
 import yaml
 
 from silnlp.common.environment import SilNlpEnv
+from silnlp.common.llm_request_log import LLMRequestLog
 from silnlp.common.posteditor import PosteditConfig
 from silnlp.nmt import test as nmt_test
 from silnlp.nmt.config import Config
@@ -130,6 +132,30 @@ def test_test_scores_postedited_drafts_beside_the_raw_drafts():
     postedited_predictions = read_lines(exp_dir / postedited_detok_predictions_file_name(postedit_config))
     assert postedited_predictions == [client.postedit] * TEST_SIZE
     assert client.closed
+
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+
+
+def test_test_saves_the_postedit_prompts_in_the_log_it_is_given():
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+    config = load_config(EXPERIMENT_NAME, environment)
+    model = create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory())
+    client = MockLlmCompletionClient()
+
+    with LLMRequestLog.create(exp_dir, save_prompts=True, dry_run=False) as request_log:
+        nmt_test.test(
+            config=config,
+            last=True,
+            model=model,
+            postedit_config=PosteditConfig(PASSAGE_CONSISTENCY),
+            completion_client_factory=MockOpenRouterClientFactory(client),
+            request_log=request_log,
+        )
+
+    saved = (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+    assert len(re.findall(r"^Request type: +post-editing$", saved, re.MULTILINE)) == len(client.requests)
 
     delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
 
