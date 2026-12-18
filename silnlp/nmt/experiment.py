@@ -1,12 +1,14 @@
 import argparse
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Set, Union
 
 import yaml
 
+from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
-from ..common.postprocessor import PostprocessConfig, PostprocessHandler
+from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import Config, DryRunModel, NMTModel
@@ -37,6 +39,8 @@ class SILExperiment:
     clearml_tag: Optional[str] = None
     force_infer: bool = False
     test_all_checkpoints: bool = False
+    test_passage_consistency: bool = False
+    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
 
     def __post_init__(self):
         self.rev_hash = get_git_revision_hash()
@@ -85,6 +89,8 @@ class SILExperiment:
             model=self.model,
             clearml_queue=self.clearml_queue,
             force_infer=self.force_infer,
+            postedit_config=PosteditConfig({"passage_consistency": self.test_passage_consistency}),
+            completion_client_factory=self.completion_client_factory,
         )
 
     def translate(self):
@@ -94,10 +100,7 @@ class SILExperiment:
         if self.force_infer:
             self.model.discard_saved_inference()
 
-        postprocess_configs = translate_configs.get("postprocess", [])
-        postprocess_handler = PostprocessHandler(
-            [PostprocessConfig(pc, self.environment) for pc in postprocess_configs], environment=self.environment
-        )
+        draft_options = DraftOptions.from_translate_config(translate_configs, self.environment)
 
         quality_estimation = translate_configs.get("quality_estimation", False)
 
@@ -120,10 +123,8 @@ class SILExperiment:
                 commit=self.commit,
                 model=self.model,
                 environment=self.environment,
+                completion_client_factory=self.completion_client_factory,
             )
-
-            if not postprocess_configs:
-                postprocess_handler = PostprocessHandler([], environment=self.environment)
 
             if "tags" in translate_config and isinstance(translate_config["tags"], list):
                 translate_config["tags"] = ",".join(translate_config["tags"])
@@ -139,7 +140,7 @@ class SILExperiment:
                     self.produce_multiple_translations,
                     self.save_confidences,
                     linregress_path,
-                    postprocess_handler,
+                    draft_options,
                     translate_config.get("tags"),
                 )
             elif translate_config.get("src"):
@@ -151,7 +152,7 @@ class SILExperiment:
                     self.produce_multiple_translations,
                     self.save_confidences,
                     linregress_path,
-                    postprocess_handler,
+                    draft_options,
                     translate_config.get("tags"),
                 )
             else:
@@ -199,6 +200,13 @@ def main() -> None:
         default=False,
         action="store_true",
         help="When running the test step, test all saved checkpoints instead of just the last/best checkpoint.",
+    )
+    parser.add_argument(
+        "--test-passage-consistency",
+        default=False,
+        action="store_true",
+        help="When running the test step, also post-edit each draft with an LLM for consistency with neighbouring "
+        + "verses, and score it in the same scores file. LLM settings are read from infer.posteditor in config.yml.",
     )
     parser.add_argument("--translate", default=False, action="store_true", help="Create drafts.")
     parser.add_argument(
@@ -312,6 +320,8 @@ def main() -> None:
         score_by_book=args.score_by_book,
         force_infer=args.force_infer,
         test_all_checkpoints=args.test_all_checkpoints,
+        test_passage_consistency=args.test_passage_consistency,
+        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
     )
 
     if args.train and not args.save_checkpoints:
