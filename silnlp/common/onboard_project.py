@@ -106,6 +106,13 @@ class OnboardingProject:
 
     def wildebeest_analysis_wrapper(self, wildebeest_config: dict) -> None:
         extract_path = self.get_extract_path()
+        wildebeest_path = self.environment.mt_experiments_dir / "wildebeest"
+        wildebeest_path = wildebeest_path / f"{self.project_name}.txt"
+        if wildebeest_path.exists() and not self.overwrite:
+            LOGGER.info(f"Wildebeest analysis output '{wildebeest_path}' already exists. Reusing it.")
+            shutil.copy(wildebeest_path, self.output_folder / f"wildebeest_{self.project_name}.txt")
+            return
+
         if extract_path is None:
             LOGGER.error(f"No extracted corpus found for project '{self.project_name}'. Skipping Wildebeest analysis.")
             return
@@ -126,6 +133,10 @@ class OnboardingProject:
                 str(wildebeest_config.get("ref_id_file", "silnlp/assets/vref.txt")),
             ]
             wb_ana.main()
+            wildebeest_path.mkdir(parents=True, exist_ok=True)
+            shutil.copy(
+                f"{self.output_folder}/wildebeest_{self.project_name}.txt", wildebeest_path / f"{self.project_name}.txt"
+            )
         finally:
             sys.argv = old_argv
 
@@ -219,6 +230,7 @@ class OnboardingProject:
         align_config: dict,
         ref_project_extract_file_names: List[str],
         iso_codes: set,
+        include_standard_align: bool = False,
     ) -> None:
         align_output_dir = Path(self.output_folder / "alignments")
         if align_output_dir.exists() and not self.overwrite:
@@ -233,17 +245,17 @@ class OnboardingProject:
             return
 
         extract_file = extract_path.stem
-
-        with open("silnlp/assets/standard_alignments.yml", "r", encoding="utf-8") as f:
-            standard_alignments = yaml.safe_load(f)
-            alignments = set()
-            alignments.update(ref_project_extract_file_names)
-            iso_codes.add("default")
-            for iso_code in iso_codes:
-                iso_standard_alignments = standard_alignments.get(iso_code, None)
-                if iso_standard_alignments is not None:
-                    iso_standard_alignments = [alignment.strip() for alignment in iso_standard_alignments]
-                    alignments.update(iso_standard_alignments)
+        alignments = set()
+        alignments.update(ref_project_extract_file_names)
+        if include_standard_align:
+            with open("silnlp/assets/standard_alignments.yml", "r", encoding="utf-8") as f:
+                standard_alignments = yaml.safe_load(f)
+                iso_codes.add("default")
+                for iso_code in iso_codes:
+                    iso_standard_alignments = standard_alignments.get(iso_code, None)
+                    if iso_standard_alignments is not None:
+                        iso_standard_alignments = [alignment.strip() for alignment in iso_standard_alignments]
+                        alignments.update(iso_standard_alignments)
         LOGGER.info(f"Running alignments on {extract_path}.")
 
         if align_config is None:
@@ -267,7 +279,7 @@ class OnboardingProject:
         else:
             alignment_projects = set(align_config.get("data", {}).get("corpus_pairs", [])[0].get("src", []))
             alignment_projects.update(ref_project_extract_file_names)
-            if iso_standard_alignments:
+            if include_standard_align and iso_standard_alignments:
                 for standard_alignment in iso_standard_alignments:
                     if standard_alignment not in alignment_projects:
                         alignment_projects.add(standard_alignment)
@@ -280,7 +292,13 @@ class OnboardingProject:
         )
         exp_name = f"{self.output_folder.stem}/{self.project_name}/alignments"
         try:
-            analyze(config=align_config, exp_name=exp_name, create_summaries=True, environment=self.environment)
+            analyze(
+                config=align_config,
+                exp_name=exp_name,
+                recalculate=self.overwrite,
+                create_summaries=True,
+                environment=self.environment,
+            )
             corpus_stats_csv = align_output_dir / "corpus-stats.csv"
             if corpus_stats_csv.exists():
                 shutil.move(
@@ -411,6 +429,41 @@ class OnboardingProject:
         if datestamp and not self.resource:
             project_name = append_datestamp(project_name)
         return project_name
+
+    def upload_project(self, copy_from: Path, no_clean: bool, datestamp: bool) -> None:
+        original_project_name = self.project_name
+        if copy_from:
+            self.setup_local_project(original_project_name, copy_from, datestamp)
+
+        if not no_clean:
+            LOGGER.info(f"Cleaning Paratext project: {self.project_name}.")
+            process_single_project_for_cleaning(
+                self.local_project_path,
+            )
+
+        if self.is_resource() and self.check_resource_hash():
+            LOGGER.info(f"Resource '{self.project_name}' is up to date. Skipping uploading.")
+            self.overwrite = False
+            return
+        elif self.is_resource():
+            self.update_resource()
+            self.overwrite = True
+
+        if copy_from:
+            LOGGER.info(
+                f"Copying project: {self.project_name} from {copy_from} to {self.environment.pt_projects_dir}/{self.project_name}"
+            )
+            source_path = Path(copy_from)
+            if source_path.name != self.project_name:
+                source_path = Path(source_path / self.project_name)
+            paratext_project_dir: Path = create_paratext_project_folder_if_not_exists(
+                self.project_name, self.environment
+            )
+            copy_paratext_project_folder(
+                source_path, paratext_project_dir, overwrite=self.overwrite, environment=self.environment
+            )
+            if self.project_name != original_project_name:
+                shutil.rmtree(source_path)
 
 
 class OnboardingReport:
@@ -690,9 +743,9 @@ class OnboardingReportCreator:
         )
         main_completed_books = self.main_project.report.completed_books
         if main_completed_books is not None:
-            self.report_df.loc[
-                self.report_df["Project Type"] == ProjectType.MAIN.value, "Books Missing/Incomplete"
-            ] = ";".join([book for book in self.completed_books if book not in main_completed_books])
+            self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Books Missing/Incomplete"] = (
+                ";".join([book for book in self.completed_books if book not in main_completed_books])
+            )
             self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Extra Books"] = ";".join(
                 [book for book in main_completed_books if book not in self.completed_books]
             )
@@ -726,85 +779,73 @@ class OnboardingReportCreator:
         ).to_csv(self.report_path, index=False)
 
 
-class ConfigProjectNames:
-    def __init__(self, key: str, value: object) -> None:
-        if value is None:
-            names = []
-        elif isinstance(value, list):
-            names = value
-        else:
-            # Iterating a single name as a string would treat each letter as a project.
-            names = [value]
-        not_names = [name for name in names if not self._is_project_name(name)]
-        if not_names:
-            listed = ", ".join(repr(name) for name in not_names)
-            raise ValueError(
-                f"{key} must contain Paratext project names, but was read as {value!r}. "
-                f"Not project names: {listed}. In a config file, write one '- name' per line, and put quotes "
-                "around names that YAML reads as something else, such as 'NO' or '1984'."
-            )
-        self._names: List[str] = names
-
-    def _is_project_name(self, name: object) -> bool:
-        # Paratext short names have no spaces or commas, so those mean a list was written on one line.
-        return isinstance(name, str) and name != "" and not re.search(r"[\s,]", name)
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(self._names)
-
-
 class OnboardingRequest:
     def __init__(
         self,
         config: dict,
         environment: SilNlpEnv,
+        include_standard_align: bool = True,
     ):
         self.config = config
         self.environment = environment
-        onboarding_config = config.get("onboarding", {})
-        self.overwrite = onboarding_config.get("overwrite", False)
-        main_project_name = onboarding_config.get("main_project", None)
+        self.include_standard_align = include_standard_align
+        onboarding_config: dict = config.get("onboarding", {})
+        self.reference_projects: List[OnboardingProject] = []
+
+        draft_source_config: dict | str = onboarding_config.get("draft_source", None)
+        if draft_source_config is not None:
+            if isinstance(draft_source_config, str):
+                draft_source_config = {"project_name": draft_source_config, "overwrite": False}
+            self.reference_projects.append(
+                OnboardingProject(
+                    project_name=(draft_source_config["project_name"]),
+                    project_type=ProjectType.DRAFT_SOURCE,
+                    overwrite=draft_source_config["overwrite"],
+                    environment=self.environment,
+                )
+            )
+
+        bt_project_config: dict | str = onboarding_config.get("bt_project", None)
+        if bt_project_config is not None:
+            if isinstance(bt_project_config, str):
+                bt_project_config = {"project_name": bt_project_config, "overwrite": False}
+            self.reference_projects.append(
+                OnboardingProject(
+                    project_name=(bt_project_config["project_name"]),
+                    project_type=ProjectType.BT,
+                    overwrite=bt_project_config["overwrite"],
+                    environment=self.environment,
+                )
+            )
+
+        ref_projects_config: list[dict | str] | str = onboarding_config.get("ref_projects", None)
+        if isinstance(ref_projects_config, str):
+            ref_projects_config = re.split(r"[,\s;]+", ref_projects_config)
+        if ref_projects_config is not None:
+            for ref_project in ref_projects_config:
+                if isinstance(ref_project, str):
+                    ref_project = {"project_name": ref_project, "overwrite": False}
+                ref_project_name = ref_project["project_name"]
+                if ref_project_name in [p.project_name for p in self.reference_projects]:
+                    continue
+                reference_project = OnboardingProject(
+                    project_name=ref_project_name,
+                    project_type=ProjectType.REFERENCE,
+                    overwrite=ref_project["overwrite"],
+                    environment=self.environment,
+                )
+                self.reference_projects.append(reference_project)
+
+        self.overwrite = any(p.overwrite for p in self.reference_projects) or onboarding_config.get("overwrite", False)
+        main_project_config: dict | str = onboarding_config.get("main_project", None)
+        if isinstance(main_project_config, str):
+            main_project_config = {"project_name": main_project_config, "overwrite": False}
         self.main_project: OnboardingProject = OnboardingProject(
-            project_name=main_project_name,
+            project_name=main_project_config["project_name"],
             project_type=ProjectType.MAIN,
             overwrite=self.overwrite,
             environment=self.environment,
         )
-        self.reference_projects: List[OnboardingProject] = []
-
-        draft_source_project_name = onboarding_config.get("draft_source", None)
-        if draft_source_project_name is not None:
-            self.reference_projects.append(
-                OnboardingProject(
-                    project_name=draft_source_project_name,
-                    project_type=ProjectType.DRAFT_SOURCE,
-                    overwrite=self.overwrite,
-                    environment=self.environment,
-                )
-            )
-
-        bt_project_name = onboarding_config.get("bt_project", None)
-        if bt_project_name is not None:
-            self.reference_projects.append(
-                OnboardingProject(
-                    project_name=bt_project_name,
-                    project_type=ProjectType.BT,
-                    overwrite=self.overwrite,
-                    environment=self.environment,
-                )
-            )
-
-        reference_project_names = ConfigProjectNames("ref_projects", onboarding_config.get("ref_projects"))
-        for ref_project_name in reference_project_names:
-            if any(p.project_name == ref_project_name for p in self.reference_projects):
-                continue
-            reference_project = OnboardingProject(
-                project_name=ref_project_name,
-                project_type=ProjectType.REFERENCE,
-                overwrite=self.overwrite,
-                environment=self.environment,
-            )
-            self.reference_projects.append(reference_project)
 
         self.completed_books: List[str] = [
             book_number_to_id(int(book)) for book in sorted(onboarding_config.get("completed_books", []))
@@ -892,6 +933,7 @@ class OnboardingRequest:
                 if ref_project.get_extract_path() is not None
             ],
             iso_codes=iso_codes,
+            include_standard_align=self.include_standard_align,
         )
 
     def prepare_and_upload_projects(self) -> None:
@@ -905,7 +947,7 @@ class OnboardingRequest:
             else:
                 LOGGER.info(f"Preparing and Uploading reference project '{project.project_name}'")
             try:
-                self.upload_project(project)
+                project.upload_project(self.copy_from, self.no_clean, self.datestamp)
             except Exception as e:
                 if project != self.main_project:
                     LOGGER.error(f"Error occurred while uploading reference project '{project.project_name}': {e}")
@@ -922,59 +964,31 @@ class OnboardingRequest:
         self.setup_output()
 
         self.config["onboarding"]["main_project"] = self.main_project.project_name
-        self.config["onboarding"]["ref_projects"] = [project.project_name for project in self.reference_projects]
         self.config["onboarding"]["copy_from"] = None
         self.config["onboarding"]["datestamp"] = False
         self.config["onboarding"]["no_clean"] = False
         self.config["onboarding"]["output_folder"] = str(self.output_folder)
 
-        if self.config["onboarding"]["draft_source"]:
-            for ref_project in self.reference_projects:
-                if ref_project.report.project_type == ProjectType.DRAFT_SOURCE:
-                    self.config["onboarding"]["draft_source"] = ref_project.project_name
-                    break
+        ref_projects_config = []
+        for ref_project in self.reference_projects:
+            if ref_project.report.project_type == ProjectType.DRAFT_SOURCE:
+                self.config["onboarding"]["draft_source"] = {
+                    "project_name": ref_project.project_name,
+                    "overwrite": self.overwrite,
+                }
+                continue
+            elif ref_project.report.project_type == ProjectType.BT:
+                self.config["onboarding"]["bt_project"] = {
+                    "project_name": ref_project.project_name,
+                    "overwrite": self.overwrite,
+                }
+            else:
+                ref_projects_config.append({"project_name": ref_project.project_name, "overwrite": self.overwrite})
 
-        if self.config["onboarding"]["bt_project"]:
-            for ref_project in self.reference_projects:
-                if ref_project.report.project_type == ProjectType.BT:
-                    self.config["onboarding"]["bt_project"] = ref_project.project_name
-                    break
+        self.config["onboarding"]["ref_projects"] = ref_projects_config
 
         with open(self.get_config_path(), "w") as f:
             yaml.dump(self.config, f)
-
-    def upload_project(self, onboarding_project: OnboardingProject) -> None:
-        original_project_name = onboarding_project.project_name
-        if self.copy_from:
-            onboarding_project.setup_local_project(original_project_name, self.copy_from, self.datestamp)
-
-        if not self.no_clean:
-            LOGGER.info(f"Cleaning Paratext project: {onboarding_project.project_name}.")
-            process_single_project_for_cleaning(
-                onboarding_project.local_project_path,
-            )
-
-        if onboarding_project.is_resource() and onboarding_project.check_resource_hash():
-            LOGGER.info(f"Resource '{onboarding_project.project_name}' is up to date. Skipping uploading.")
-            return
-        elif onboarding_project.is_resource():
-            onboarding_project.update_resource()
-
-        if self.copy_from:
-            LOGGER.info(
-                f"Copying project: {onboarding_project.project_name} from {self.copy_from} to {self.environment.pt_projects_dir}/{onboarding_project.project_name}"
-            )
-            source_path = Path(self.copy_from)
-            if source_path.name != onboarding_project.project_name:
-                source_path = Path(source_path / onboarding_project.project_name)
-            paratext_project_dir: Path = create_paratext_project_folder_if_not_exists(
-                onboarding_project.project_name, self.environment
-            )
-            copy_paratext_project_folder(
-                source_path, paratext_project_dir, overwrite=self.overwrite, environment=self.environment
-            )
-            if onboarding_project.project_name != original_project_name:
-                shutil.rmtree(source_path)
 
     def onboard_project(self, onboarding_project: OnboardingProject) -> None:
         if self.extract_corpora:
@@ -991,14 +1005,14 @@ class OnboardingRequest:
     def collect_verse_counts_wrapper(self, verse_counts_config: dict) -> None:
         input_folder = verse_counts_config.get("input_folder", self.environment.mt_scripture_dir)
 
-        file_patterns = verse_counts_config.get("files", None)
+        file_patterns: str | None = verse_counts_config.get("files", None)
         if file_patterns is None:
-            file_patterns = [
+            file_patterns_list = [
                 project.get_extract_path().name
                 for project in [self.main_project] + self.reference_projects
                 if project.get_extract_path() is not None
             ]
-            file_patterns = ";".join(file_patterns) if file_patterns else None
+            file_patterns = ";".join(file_patterns_list) if file_patterns_list else None
 
         input_folder_path = Path(input_folder)
         if not input_folder_path.exists():
@@ -1012,7 +1026,7 @@ class OnboardingRequest:
             output_folder=self.output_folder,
             file_patterns=file_patterns,
             deutero=verse_counts_config.get("deutero", False),
-            recount=verse_counts_config.get("recount", False),
+            recount=verse_counts_config.get("recount", False) or self.overwrite,
             environment=self.environment,
         )
 
@@ -1283,11 +1297,20 @@ def main() -> None:
         if config.get("onboarding", None) is None:
             if args.align_isos and not args.align:
                 args.align = True
+            draft_source_config = None
+            if args.draft_source:
+                draft_source_config = {"project_name": args.draft_source}
+            bt_project_config = None
+            if args.bt_project:
+                bt_project_config = {"project_name": args.bt_project}
+            ref_projects_config = [None]
+            if args.ref_projects:
+                ref_projects_config = [{"project_name": ref_project} for ref_project in args.ref_projects]
             config["onboarding"] = {
                 "main_project": main_project,
-                "draft_source": args.draft_source if args.draft_source else None,
-                "bt_project": args.bt_project if args.bt_project else None,
-                "ref_projects": args.ref_projects if args.ref_projects else [],
+                "draft_source": draft_source_config if args.draft_source else None,
+                "bt_project": bt_project_config if args.bt_project else None,
+                "ref_projects": ref_projects_config,
                 "copy_from": str(args.copy_from) if args.copy_from else None,
                 "datestamp": args.datestamp,
                 "overwrite": args.overwrite,

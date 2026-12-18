@@ -27,6 +27,11 @@ class IsolatedProjectEnvironment(SilNlpEnv):
         return self.projects_dir
 
 
+class UploadSkippingProject(OnboardingProject):
+    def upload_project(self, copy_from: Path, no_clean: bool, datestamp: bool) -> None:
+        pass
+
+
 def test_onboarding_request_deduplicates_reference_projects_and_converts_book_ids(tmp_path: Path):
     environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
     request = OnboardingRequest(
@@ -50,6 +55,31 @@ def test_onboarding_request_deduplicates_reference_projects_and_converts_book_id
     ]
     assert request.completed_books == ["GEN", "EXO"]
     assert request.planned_books == ["LEV"]
+
+
+def test_prepare_and_upload_projects_normalizes_string_role_configs(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    request = OnboardingRequest(
+        {
+            "onboarding": {
+                "main_project": "MAIN",
+                "draft_source": "DRAFT",
+                "bt_project": "BT",
+                "copy_from": str(tmp_path / "source"),
+            }
+        },
+        environment,
+    )
+    request.main_project = UploadSkippingProject("MAIN", ProjectType.MAIN, request.overwrite, environment)
+    request.reference_projects = [
+        UploadSkippingProject(project.project_name, project.report.project_type, project.overwrite, environment)
+        for project in request.reference_projects
+    ]
+
+    request.prepare_and_upload_projects()
+
+    assert request.config["onboarding"]["draft_source"] == {"project_name": "DRAFT", "overwrite": False}
+    assert request.config["onboarding"]["bt_project"] == {"project_name": "BT", "overwrite": False}
 
 
 def test_resource_project_name_removes_resource_suffix_without_datestamp(tmp_path: Path):
@@ -485,9 +515,7 @@ def test_report_warns_when_extraction_did_not_run(tmp_path: Path, caplog):
     assert "No corpus extraction result for project 'MAIN'" in caplog.text
 
 
-def _versification_flag_messages(
-    tmp_path: Path, main_versification: list, reference_versifications: list
-) -> list:
+def _versification_flag_messages(tmp_path: Path, main_versification: list, reference_versifications: list) -> list:
     environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
     main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
     main_project.report.versification = main_versification
@@ -753,41 +781,13 @@ def test_a_reference_project_list_is_read_in_order(tmp_path: Path):
     assert _reference_project_names(tmp_path, ["REF1", "REF2"]) == ["REF1", "REF2"]
 
 
-def test_a_reference_project_name_read_as_a_boolean_is_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: False"):
-        _reference_project_names(tmp_path, False)
+def test_reference_project_names_written_on_one_line_with_a_comma(tmp_path: Path):
+    assert _reference_project_names(tmp_path, "REF1, REF2") == ["REF1", "REF2"]
 
 
-def test_a_boolean_inside_the_reference_project_list_is_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: False"):
-        _reference_project_names(tmp_path, ["REF", False])
+def test_reference_project_names_written_on_one_line_with_a_space(tmp_path: Path):
+    assert _reference_project_names(tmp_path, "REF1 REF2") == ["REF1", "REF2"]
 
 
-def test_a_reference_project_name_read_as_a_number_is_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: 83"):
-        _reference_project_names(tmp_path, [83])
-
-
-def test_a_blank_entry_in_the_reference_project_list_is_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: None"):
-        _reference_project_names(tmp_path, ["REF", None])
-
-
-def test_a_reference_project_mapping_is_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="ref_projects must contain Paratext project names"):
-        _reference_project_names(tmp_path, {"REF": None})
-
-
-def test_an_empty_reference_project_name_is_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: ''"):
-        _reference_project_names(tmp_path, "")
-
-
-def test_reference_project_names_written_on_one_line_with_a_comma_are_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: 'REF1, REF2'"):
-        _reference_project_names(tmp_path, "REF1, REF2")
-
-
-def test_reference_project_names_written_on_one_line_with_a_space_are_rejected(tmp_path: Path):
-    with pytest.raises(ValueError, match="Not project names: 'REF1 REF2'"):
-        _reference_project_names(tmp_path, "REF1 REF2")
+def test_reference_project_names_written_on_one_line_with_a_semicolon(tmp_path: Path):
+    assert _reference_project_names(tmp_path, "REF1; REF2") == ["REF1", "REF2"]
