@@ -39,7 +39,8 @@ def _create_posteditor(
     trg_iso: str = "es",
 ) -> DraftPosteditor:
     posteditor_factory = PosteditorFactory(
-        {"max_workers": 1, "context_verses": 1, **(settings or {})}, MockOpenRouterClientFactory(client)
+        {"max_workers": 1, "context_verses": 1, "segments_per_request": 1, **(settings or {})},
+        MockOpenRouterClientFactory(client),
     )
     return posteditor_factory.create_posteditor(
         "en",

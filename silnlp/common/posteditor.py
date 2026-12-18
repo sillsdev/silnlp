@@ -139,13 +139,13 @@ class PosteditorFactory:
         self._client_factory = client_factory
         self._config = merge_dict(
             {
-                "model": "openai/gpt-6.1-terra",
+                "model": "openai/gpt-6.1-sol",
                 "provider": None,
-                "num_examples": 50,
+                "num_examples": 300,
                 "example_retrieval": "coverage",
                 "context_verses": 2,
                 "max_workers": 8,
-                "segments_per_request": 1,
+                "segments_per_request": 15,
                 "max_attempts": 3,
                 "source_language": None,
                 "target_language": None,

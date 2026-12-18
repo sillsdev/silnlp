@@ -24,7 +24,16 @@ class MockLlmCompletionClient(LlmCompletionClient):
         # The prompt ends with the source of the verse to post-edit
         if any(messages[-1]["content"].endswith(source) for source in self._refused_sources):
             raise RefusalError(messages, "The provider refused the request.")
+        if response_schema is not None and "verses" in response_schema["properties"]:
+            verses = [
+                {"number": number, "translation": self.postedit}
+                for number in range(1, self._num_drafts_in(messages) + 1)
+            ]
+            return Completion(text=json.dumps({"verses": verses}), cost=0.01)
         return Completion(text=json.dumps({"translation": self.postedit}), cost=0.01)
+
+    def _num_drafts_in(self, messages: List[Dict[str, str]]) -> int:
+        return messages[-1]["content"].count("<draft number=")
 
     def __exit__(
         self,
