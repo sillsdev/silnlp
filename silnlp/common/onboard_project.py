@@ -30,7 +30,7 @@ from .auto_onboarding_experiments import process_onboarding_experiments
 from .collect_verse_counts import collect_verse_counts
 from .environment import SilNlpEnv
 from .extract_corpora import ExtractOutput, extract_corpora
-from .iso_info import ALT_ISO, NLLB_SCRIPT_SET, NLLB_TAG_FROM_ISO
+from .iso_info import ALT_ISO, NLLB_ISO_SET, NLLB_SCRIPT_SET, NLLB_TAG_FROM_ISO
 
 LOGGER = logging.getLogger(__package__ + ".onboard_project")
 
@@ -140,7 +140,7 @@ class OnboardingProject:
         extract_file = extract_path.stem
         iso_code = extract_file.split("-")[0]
         if len(iso_code) == 2:
-            iso_code = ALT_ISO.get_alternative(iso_code) if ALT_ISO.get_alternative(iso_code) else iso_code
+            iso_code = ALT_ISO.get_alternative(iso_code, iso_code)
         self.iso_code = iso_code
         return iso_code
 
@@ -567,9 +567,13 @@ class OnboardingReport:
                 if not alignment_row.empty:
                     self.script = alignment_row["trg_script"].values[0]
 
-        nllb_tag = NLLB_TAG_FROM_ISO.get(self.iso_code, None)
-        self.lang_in_nllb = nllb_tag is not None
-        self.script = nllb_tag.split("_")[1] if nllb_tag and self.script == "" else self.script
+        self.lang_in_nllb = self.iso_code in NLLB_ISO_SET or ALT_ISO.get_alternative(self.iso_code) in NLLB_ISO_SET
+        if self.lang_in_nllb and not hasattr(self, "script"):
+            nllb_tag = NLLB_TAG_FROM_ISO.get(self.iso_code, None)
+            if nllb_tag is None:
+                nllb_tag = NLLB_TAG_FROM_ISO.get(ALT_ISO.get_alternative(self.iso_code), None)
+            if nllb_tag is not None:
+                self.script = nllb_tag.split("_")[1]
         self.script_in_nllb = self.script in NLLB_SCRIPT_SET
 
 
