@@ -541,6 +541,12 @@ class OnboardingReport:
                     self.script = alignment_row["trg_script"].values[0]
 
         self.lang_in_nllb = self.iso_code in NLLB_ISO_SET or ALT_ISO.get_alternative(self.iso_code) in NLLB_ISO_SET
+        if self.lang_in_nllb and not hasattr(self, "script"):
+            nllb_tag = NLLB_TAG_FROM_ISO.get(self.iso_code, None)
+            if nllb_tag is None:
+                nllb_tag = NLLB_TAG_FROM_ISO.get(ALT_ISO.get_alternative(self.iso_code), None)
+            if nllb_tag is not None:
+                self.script = nllb_tag.split("_")[1]
         self.script_in_nllb = self.script in NLLB_SCRIPT_SET
 
 
