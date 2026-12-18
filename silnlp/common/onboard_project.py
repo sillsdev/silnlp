@@ -59,6 +59,9 @@ class OnboardingProject:
     def get_extract_path(self) -> Path | None:
         if self.extract_file is not None:
             return self.extract_file
+        # An extraction this run that wrote no file means any older extract in the folder is out of date.
+        if self.extract_output is not None and self.extract_output.corpus_filename is None:
+            return None
         extract_paths = list(self.environment.mt_scripture_dir.glob(f"*-{self.project_name}.txt"))
         if not extract_paths:
             return None
@@ -424,18 +427,18 @@ class OnboardingReport:
         self.script_in_nllb: bool = False
         self.normalization: str = ""
         self.versification: List[int] = []
-        self.versification_error_count: int = 0
-        self.verse_count: int = 0
-        self.range_line_count: int = 0
+        self.versification_error_count: int | None = None
+        self.verse_count: int | None = None
+        self.range_line_count: int | None = None
         self.alignment: str = ""
         self.key_terms_type: str = ""
-        self.key_terms_count: int = 0
+        self.key_terms_count: int | None = None
         self.key_terms_glosses_exist: bool = False
         self.mean_tokens_per_verse: float = 0.0
         self.mean_char_per_token: float = 0.0
         self.num_added_tokens: int = None
         self.num_verses_truncated: int = None
-        self.completed_books: List[str] = []
+        self.completed_books: List[str] | None = None
 
     def generate_dict(self) -> dict:
         return {
@@ -450,7 +453,7 @@ class OnboardingReport:
             "Script in NLLB": "yes" if self.script_in_nllb else "no",
             "Normalization": self.normalization,
             "Versification": ";".join(str(v) for v in self.versification),
-            "Versification Error Count": self.versification_error_count if self.versification_error_count else None,
+            "Versification Error Count": self.versification_error_count,
             "Verse Count": self.verse_count,
             "Range Line Count": self.range_line_count,
             "Alignment with Main": self.alignment,
@@ -463,6 +466,9 @@ class OnboardingReport:
             "Number of Verses Truncated": self.num_verses_truncated if self.num_verses_truncated is not None else None,
             "Completed Books": ";".join(self.completed_books) if self.completed_books else None,
         }
+
+    def has_book_data(self) -> bool:
+        return self.completed_books is not None
 
     def generate_report(self) -> None:
         self.name_on_bucket = self.project.project_name
@@ -478,40 +484,63 @@ class OnboardingReport:
                 self.num_added_tokens = target_stats[(" ", "Num Tokens Added to Vocab")].values[0]
                 self.num_verses_truncated = target_stats[("Tokens/Verse", "Num Verses >= 200 Tokens")].values[0]
 
-        versification = self.project.extract_output.check_versification_output.detected_versification
-        self.versification = [v.value for v in versification]
+        extract_output = self.project.extract_output
+        if extract_output is None or extract_output.check_versification_output is None:
+            LOGGER.warning(
+                f"No corpus extraction result for project '{self.project.project_name}' in this run. "
+                "The report will not include its versification, versification error count, key terms count "
+                "or range line count."
+            )
+        else:
+            versification = extract_output.check_versification_output.detected_versification
+            self.versification = [v.value for v in versification]
+            self.versification_error_count = extract_output.check_versification_output.versification_error_count
+            self.key_terms_count = extract_output.terms_count
+            self.range_line_count = extract_output.range_line_count
 
-        self.versification_error_count = (
-            self.project.extract_output.check_versification_output.versification_error_count
-        )
-        self.key_terms_count = self.project.extract_output.terms_count
-
-        self.range_line_count = self.project.extract_output.range_line_count
+        extract_path = self.project.get_extract_path()
+        extract_stem = extract_path.stem if extract_path is not None else None
+        if extract_stem is None:
+            LOGGER.warning(
+                f"No extract file for project '{self.project.project_name}'. "
+                "The report will not include its verse count, completed books or alignment."
+            )
 
         verse_counts_file = self.project.output_folder / "verse_counts.csv"
-        if Path(verse_counts_file).exists():
+        if extract_stem is not None and Path(verse_counts_file).exists():
             verse_counts_df = pd.read_csv(verse_counts_file)
 
-            extract_verse_counts = verse_counts_df[verse_counts_df["file"] == self.project.extract_file.stem]
+            extract_verse_counts = verse_counts_df[verse_counts_df["file"] == extract_stem]
 
-            self.verse_count = extract_verse_counts["Total"].values[0]
+            # A verse counts file from an earlier run may not include this project.
+            if extract_verse_counts.empty:
+                LOGGER.warning(
+                    f"{verse_counts_file} has no row for '{extract_stem}'. "
+                    "The report will not include its verse count."
+                )
+            else:
+                self.verse_count = extract_verse_counts["Total"].values[0]
 
         verse_percentages_file = self.project.output_folder / "verse_percentages.csv"
-        if Path(verse_percentages_file).exists():
+        if extract_stem is not None and Path(verse_percentages_file).exists():
             verse_percentages_df = pd.read_csv(verse_percentages_file)
 
-            extract_verse_percentages = verse_percentages_df[
-                verse_percentages_df["file"] == self.project.extract_file.stem
-            ]
+            extract_verse_percentages = verse_percentages_df[verse_percentages_df["file"] == extract_stem]
 
-            self.completed_books = sorted(
-                [
-                    book
-                    for book in extract_verse_percentages.columns
-                    if extract_verse_percentages[book].iloc[0] == 100 and book not in ["NT", "OT", "Total"]
-                ],
-                key=book_id_to_number,
-            )
+            if extract_verse_percentages.empty:
+                LOGGER.warning(
+                    f"{verse_percentages_file} has no row for '{extract_stem}'. "
+                    "The report will not include its completed books."
+                )
+            else:
+                self.completed_books = sorted(
+                    [
+                        book
+                        for book in extract_verse_percentages.columns
+                        if extract_verse_percentages[book].iloc[0] == 100 and book not in ["NT", "OT", "Total"]
+                    ],
+                    key=book_id_to_number,
+                )
 
         settings = self.project.get_project_settings()
 
@@ -527,16 +556,14 @@ class OnboardingReport:
         self.language = settings.language
 
         corpus_stats_file = self.project.output_folder / "corpus-stats.csv"
-        if Path(corpus_stats_file).exists():
+        if extract_stem is not None and Path(corpus_stats_file).exists():
             corpus_stats_df = pd.read_csv(corpus_stats_file)
-            alignment_row = corpus_stats_df[corpus_stats_df["src_project"] == self.project.extract_file.stem]
+            alignment_row = corpus_stats_df[corpus_stats_df["src_project"] == extract_stem]
             if not alignment_row.empty:
                 self.alignment = alignment_row["align_score"].values[0]
                 self.script = alignment_row["src_script"].values[0]
             else:
-                alignment_row = corpus_stats_df[corpus_stats_df["trg_project"] == self.project.extract_file.stem].head(
-                    1
-                )
+                alignment_row = corpus_stats_df[corpus_stats_df["trg_project"] == extract_stem].head(1)
                 if not alignment_row.empty:
                     self.script = alignment_row["trg_script"].values[0]
 
@@ -569,22 +596,37 @@ class OnboardingReportCreator:
         self.flags: List[OnboardingReportFlag] = []
         self.report_df: pd.DataFrame = pd.DataFrame()
 
+    def _ref_projects_with_book_data(self) -> List[OnboardingProject]:
+        return [p for p in self.reference_projects if p.report.has_book_data()]
+
     def _ref_project_has_all_completed_books(self) -> bool:
         return any(
             set(self.main_project.report.completed_books).issubset(set(p.report.completed_books))
-            for p in self.reference_projects
+            for p in self._ref_projects_with_book_data()
         )
 
     def _ref_project_has_all_planned_books(self) -> bool:
-        return any(set(self.planned_books).issubset(set(p.report.completed_books)) for p in self.reference_projects)
+        return any(
+            set(self.planned_books).issubset(set(p.report.completed_books)) for p in self._ref_projects_with_book_data()
+        )
 
     def add_flags(self) -> None:
         projects = [self.main_project] + self.reference_projects
         if any(p.report.normalization != "NFC" for p in projects):
             self.flags.append(OnboardingReportFlag("Normalization", "Normalization is not NFC"))
 
-        if any(p.report.versification != self.main_project.report.versification for p in self.reference_projects):
-            self.flags.append(OnboardingReportFlag("Versification", "Source Versification does not match Main Project"))
+        main_versification = self.main_project.report.versification
+        versification_messages = []
+        # An empty versification means there was no extraction result this run, so it can't be compared.
+        if main_versification and any(
+            p.report.versification and p.report.versification != main_versification for p in self.reference_projects
+        ):
+            versification_messages.append("Source Versification does not match Main Project")
+        unknown_versification = [p.project_name for p in projects if not p.report.versification]
+        if unknown_versification:
+            versification_messages.append(f"Versification not known for {', '.join(unknown_versification)}")
+        if versification_messages:
+            self.flags.append(OnboardingReportFlag("Versification", "; ".join(versification_messages)))
 
         if all(p.report.lang_in_nllb is False for p in self.reference_projects):
             self.flags.append(
@@ -594,19 +636,33 @@ class OnboardingReportCreator:
         if all(p.report.script_in_nllb is False for p in projects):
             self.flags.append(OnboardingReportFlag("Script in NLLB", "Script is not in NLLB for all Projects"))
 
-        if not self._ref_project_has_all_completed_books():
+        unknown_books = [p.project_name for p in projects if not p.report.has_book_data()]
+        if unknown_books:
+            self.flags.append(
+                OnboardingReportFlag("Completed Books", f"Completed books not known for {', '.join(unknown_books)}")
+            )
+        # With no reference projects at all, every book is missing, but with only unknown ones nothing is known.
+        books_can_be_compared = not self.reference_projects or self._ref_projects_with_book_data()
+        some_references_unknown = len(self._ref_projects_with_book_data()) < len(self.reference_projects)
+        reference_description = "Reference project with known books" if some_references_unknown else "Reference project"
+
+        if (
+            books_can_be_compared
+            and self.main_project.report.has_book_data()
+            and not self._ref_project_has_all_completed_books()
+        ):
             self.flags.append(
                 OnboardingReportFlag(
                     "Books for Training",
-                    "No Reference project has all books needed for training.",
+                    f"No {reference_description} has all books needed for training.",
                 )
             )
 
-        if not self._ref_project_has_all_planned_books():
+        if books_can_be_compared and not self._ref_project_has_all_planned_books():
             self.flags.append(
                 OnboardingReportFlag(
                     "Books to Translate",
-                    "No Reference project has all books needed for translation.",
+                    f"No {reference_description} has all books needed for translation.",
                 )
             )
 
@@ -617,7 +673,10 @@ class OnboardingReportCreator:
         self.add_flags()
 
         formatted_reports = [p.report.generate_dict() for p in projects]
-        self.report_df: pd.DataFrame = pd.DataFrame(formatted_reports)
+        # Object dtype keeps whole-number counts as integers when another project's count is missing.
+        self.report_df: pd.DataFrame = pd.DataFrame(formatted_reports, dtype=object)
+        for book_column in ["Books for Training", "Books to Translate", "Books Missing/Incomplete", "Extra Books"]:
+            self.report_df[book_column] = None
 
         self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Books for Training"] = ";".join(
             self.completed_books
@@ -625,14 +684,16 @@ class OnboardingReportCreator:
         self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Books to Translate"] = ";".join(
             self.planned_books
         )
-        self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Books Missing/Incomplete"] = (
-            ";".join([book for book in self.completed_books if book not in self.main_project.report.completed_books])
-        )
-        self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Extra Books"] = ";".join(
-            [book for book in self.main_project.report.completed_books if book not in self.completed_books]
-        )
+        main_completed_books = self.main_project.report.completed_books
+        if main_completed_books is not None:
+            self.report_df.loc[
+                self.report_df["Project Type"] == ProjectType.MAIN.value, "Books Missing/Incomplete"
+            ] = ";".join([book for book in self.completed_books if book not in main_completed_books])
+            self.report_df.loc[self.report_df["Project Type"] == ProjectType.MAIN.value, "Extra Books"] = ";".join(
+                [book for book in main_completed_books if book not in self.completed_books]
+            )
 
-        for project in self.reference_projects:
+        for project in self._ref_projects_with_book_data():
             books_missing = [
                 book for book in self.completed_books + self.planned_books if book not in project.report.completed_books
             ]

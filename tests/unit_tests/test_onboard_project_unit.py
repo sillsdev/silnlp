@@ -279,6 +279,7 @@ def test_report_creator_writes_project_counts_and_book_status(tmp_path: Path):
                 detected_versification=[SimpleNamespace(value=1)],
                 versification_error_count=0,
             ),
+            corpus_filename=project.extract_file,
             terms_count=0,
             range_line_count=0,
         )
@@ -433,6 +434,302 @@ def test_onboard_project_keeps_an_existing_extract_when_overwrite_is_disabled(tm
 
     assert extract_path.read_text(encoding="utf-8") == "existing extract\n"
     assert "already exists. Skipping corpus extraction." in caplog.text
+
+
+def _write_report_without_extract_output(tmp_path: Path) -> dict:
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    output_folder = tmp_path / "output"
+    output_folder.mkdir()
+    main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    main_project.set_output_folder(output_folder)
+    main_project.extract_file = Path("eng-MAIN.txt")
+    main_project.settings = SimpleNamespace(
+        full_name="Full MAIN",
+        name="MAIN",
+        language_code="eng",
+        biblical_terms_list_type="Major",
+        normalization_form="NFC",
+        language="English",
+    )
+    creator = OnboardingReportCreator(
+        tmp_path / "report.csv",
+        planned_books=[],
+        completed_books=[],
+        main_project=main_project,
+        reference_projects=[],
+    )
+
+    creator.create_report_csv()
+
+    with (tmp_path / "report.csv").open("r", encoding="utf-8", newline="") as report_file:
+        return {row["Project Type"]: row for row in csv.DictReader(report_file)}
+
+
+def test_report_leaves_versification_blank_when_extraction_did_not_run(tmp_path: Path):
+    rows = _write_report_without_extract_output(tmp_path)
+
+    assert rows["Versification"]["Main"] == ""
+    assert rows["Versification Error Count"]["Main"] == ""
+
+
+def test_report_leaves_extract_counts_blank_when_extraction_did_not_run(tmp_path: Path):
+    rows = _write_report_without_extract_output(tmp_path)
+
+    assert rows["Key Terms Count"]["Main"] == ""
+    assert rows["Range Line Count"]["Main"] == ""
+
+
+def test_report_warns_when_extraction_did_not_run(tmp_path: Path, caplog):
+    _write_report_without_extract_output(tmp_path)
+
+    assert "No corpus extraction result for project 'MAIN'" in caplog.text
+
+
+def _versification_flag_messages(
+    tmp_path: Path, main_versification: list, reference_versifications: list
+) -> list:
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    main_project.report.versification = main_versification
+    reference_projects = []
+    for index, versification in enumerate(reference_versifications):
+        reference_project = OnboardingProject(f"REF{index}", ProjectType.REFERENCE, False, environment)
+        reference_project.report.versification = versification
+        reference_projects.append(reference_project)
+    creator = OnboardingReportCreator(
+        tmp_path / "report.csv",
+        planned_books=[],
+        completed_books=[],
+        main_project=main_project,
+        reference_projects=reference_projects,
+    )
+
+    creator.add_flags()
+
+    return [flag.message for flag in creator.flags if flag.column_name == "Versification"]
+
+
+def test_versification_is_flagged_as_unknown_when_a_reference_project_was_not_extracted(tmp_path: Path):
+    messages = _versification_flag_messages(tmp_path, main_versification=[1], reference_versifications=[[]])
+
+    assert messages == ["Versification not known for REF0"]
+
+
+def test_versification_is_flagged_as_unknown_when_the_main_project_was_not_extracted(tmp_path: Path):
+    messages = _versification_flag_messages(tmp_path, main_versification=[], reference_versifications=[[1]])
+
+    assert messages == ["Versification not known for MAIN"]
+
+
+def test_versification_mismatch_is_still_flagged_when_another_reference_was_not_extracted(tmp_path: Path):
+    messages = _versification_flag_messages(tmp_path, main_versification=[1], reference_versifications=[[2], []])
+
+    assert messages == ["Source Versification does not match Main Project; Versification not known for REF1"]
+
+
+def test_report_keeps_counts_as_integers_when_another_project_was_not_extracted(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    output_folder = tmp_path / "output"
+    output_folder.mkdir()
+    main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    reference_project = OnboardingProject("REF", ProjectType.REFERENCE, False, environment)
+    for project in (main_project, reference_project):
+        project.set_output_folder(output_folder)
+        project.extract_file = Path(f"eng-{project.project_name}.txt")
+        project.settings = SimpleNamespace(
+            full_name=f"Full {project.project_name}",
+            name=project.project_name,
+            language_code="eng",
+            biblical_terms_list_type="Major",
+            normalization_form="NFC",
+            language="English",
+        )
+    reference_project.extract_output = SimpleNamespace(
+        check_versification_output=SimpleNamespace(
+            detected_versification=[SimpleNamespace(value=1)],
+            versification_error_count=0,
+        ),
+        corpus_filename=reference_project.extract_file,
+        terms_count=5000,
+        range_line_count=3,
+    )
+    creator = OnboardingReportCreator(
+        tmp_path / "report.csv",
+        planned_books=[],
+        completed_books=[],
+        main_project=main_project,
+        reference_projects=[reference_project],
+    )
+
+    creator.create_report_csv()
+
+    with (tmp_path / "report.csv").open("r", encoding="utf-8", newline="") as report_file:
+        rows = {row["Project Type"]: row for row in csv.DictReader(report_file)}
+    assert rows["Key Terms Count"]["Reference"] == "5000"
+    assert rows["Range Line Count"]["Reference"] == "3"
+
+
+def test_report_dictionary_writes_zero_versification_errors_as_zero(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    report = OnboardingProject("MAIN", ProjectType.MAIN, False, environment).report
+    report.versification_error_count = 0
+
+    assert report.generate_dict()["Versification Error Count"] == 0
+
+
+def _write_report_with_earlier_run_files(tmp_path: Path, extract_name: str | None) -> dict:
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    if extract_name is not None:
+        environment.mt_scripture_dir.mkdir(parents=True)
+        (environment.mt_scripture_dir / extract_name).write_text("", encoding="utf-8")
+    output_folder = tmp_path / "output"
+    output_folder.mkdir()
+    (output_folder / "verse_counts.csv").write_text("file,Total\neng-OTHER,100\n", encoding="utf-8")
+    (output_folder / "verse_percentages.csv").write_text("file,GEN,Total\neng-OTHER,100,100\n", encoding="utf-8")
+    (output_folder / "corpus-stats.csv").write_text(
+        "src_project,trg_project,align_score,src_script,trg_script\neng-OTHER,eng-OTHER,0.75,Latn,Latn\n",
+        encoding="utf-8",
+    )
+    main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    main_project.set_output_folder(output_folder)
+    main_project.settings = SimpleNamespace(
+        full_name="Full MAIN",
+        name="MAIN",
+        language_code="eng",
+        biblical_terms_list_type="Major",
+        normalization_form="NFC",
+        language="English",
+    )
+    creator = OnboardingReportCreator(
+        tmp_path / "report.csv",
+        planned_books=[],
+        completed_books=[],
+        main_project=main_project,
+        reference_projects=[],
+    )
+
+    creator.create_report_csv()
+
+    with (tmp_path / "report.csv").open("r", encoding="utf-8", newline="") as report_file:
+        return {row["Project Type"]: row for row in csv.DictReader(report_file)}
+
+
+def test_report_is_written_when_a_project_has_no_extract_file(tmp_path: Path):
+    rows = _write_report_with_earlier_run_files(tmp_path, extract_name=None)
+
+    assert rows["Verse Count"]["Main"] == ""
+    assert rows["Alignment with Main"]["Main"] == ""
+
+
+def test_report_is_written_when_earlier_run_files_do_not_include_the_project(tmp_path: Path):
+    rows = _write_report_with_earlier_run_files(tmp_path, extract_name="eng-MAIN.txt")
+
+    assert rows["Verse Count"]["Main"] == ""
+    assert rows["Completed Books"]["Main"] == ""
+
+
+def test_report_warns_when_a_project_has_no_extract_file(tmp_path: Path, caplog):
+    _write_report_with_earlier_run_files(tmp_path, extract_name=None)
+
+    assert "No extract file for project 'MAIN'" in caplog.text
+
+
+def test_report_warns_when_earlier_run_files_do_not_include_the_project(tmp_path: Path, caplog):
+    _write_report_with_earlier_run_files(tmp_path, extract_name="eng-MAIN.txt")
+
+    assert "has no row for 'eng-MAIN'" in caplog.text
+
+
+def _book_flags(tmp_path: Path, main_books, reference_books) -> dict:
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    reference_project = OnboardingProject("REF", ProjectType.REFERENCE, False, environment)
+    main_project.report.completed_books = main_books
+    reference_project.report.completed_books = reference_books
+    creator = OnboardingReportCreator(
+        tmp_path / "report.csv",
+        planned_books=["LEV"],
+        completed_books=["GEN"],
+        main_project=main_project,
+        reference_projects=[reference_project],
+    )
+
+    creator.add_flags()
+
+    return {flag.column_name: flag.message for flag in creator.flags}
+
+
+def test_unknown_reference_books_are_flagged_as_not_known(tmp_path: Path):
+    flags = _book_flags(tmp_path, main_books=["GEN"], reference_books=None)
+
+    assert flags["Completed Books"] == "Completed books not known for REF"
+
+
+def test_unknown_reference_books_do_not_raise_missing_book_flags(tmp_path: Path):
+    flags = _book_flags(tmp_path, main_books=["GEN"], reference_books=None)
+
+    assert "Books for Training" not in flags
+    assert "Books to Translate" not in flags
+
+
+def test_unknown_main_books_do_not_raise_the_training_books_flag(tmp_path: Path):
+    flags = _book_flags(tmp_path, main_books=None, reference_books=["EXO"])
+
+    assert "Books for Training" not in flags
+    assert flags["Books to Translate"] == "No Reference project has all books needed for translation."
+
+
+def test_book_columns_are_blank_for_a_reference_project_without_book_data(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    output_folder = tmp_path / "output"
+    output_folder.mkdir()
+    main_project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    reference_project = OnboardingProject("REF", ProjectType.REFERENCE, False, environment)
+    for project in (main_project, reference_project):
+        project.set_output_folder(output_folder)
+        project.settings = SimpleNamespace(
+            full_name=f"Full {project.project_name}",
+            name=project.project_name,
+            language_code="eng",
+            biblical_terms_list_type="Major",
+            normalization_form="NFC",
+            language="English",
+        )
+    creator = OnboardingReportCreator(
+        tmp_path / "report.csv",
+        planned_books=["LEV"],
+        completed_books=["GEN"],
+        main_project=main_project,
+        reference_projects=[reference_project],
+    )
+
+    creator.create_report_csv()
+
+    with (tmp_path / "report.csv").open("r", encoding="utf-8", newline="") as report_file:
+        rows = {row["Project Type"]: row for row in csv.DictReader(report_file)}
+    assert rows["Books Missing/Incomplete"]["Reference"] == ""
+    assert rows["Books for Training"]["Reference"] == ""
+    assert rows["Books Missing/Incomplete"]["Main"] == ""
+
+
+def test_an_older_extract_is_ignored_when_this_run_extracted_nothing(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    environment.mt_scripture_dir.mkdir(parents=True)
+    (environment.mt_scripture_dir / "eng-MAIN.txt").write_text("", encoding="utf-8")
+    project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+    project.extract_output = SimpleNamespace(corpus_filename=None)
+
+    assert project.get_extract_path() is None
+
+
+def test_an_existing_extract_is_found_when_extraction_did_not_run(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    environment.mt_scripture_dir.mkdir(parents=True)
+    extract_path = environment.mt_scripture_dir / "eng-MAIN.txt"
+    extract_path.write_text("", encoding="utf-8")
+    project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
+
+    assert project.get_extract_path() == extract_path
 
 
 def _reference_project_names(tmp_path: Path, ref_projects) -> list:
