@@ -548,14 +548,25 @@ def test_the_configured_model_is_requested():
     assert client_factory.models == ["openai/gpt-5"]
 
 
-def test_requests_are_routed_freely_by_default():
-    assert _request_parameters_for({}) == {}
+def test_requests_go_to_openai_flex_then_openai_by_default():
+    assert _request_parameters_for({}) == {
+        "provider": {
+            "only": ["openai/flex", "openai"],
+            "order": ["openai/flex", "openai"],
+            "allow_fallbacks": False,
+        }
+    }
+
+
+def test_requests_are_routed_freely_without_a_provider():
+    assert _request_parameters_for({"provider": None}) == {}
 
 
 def test_a_configured_provider_is_the_only_one_requested():
     assert _request_parameters_for({"provider": "google-vertex/global/flex"}) == {
         "provider": {
             "only": ["google-vertex/global/flex"],
+            "order": ["google-vertex/global/flex"],
             "allow_fallbacks": False,
         }
     }
