@@ -496,6 +496,7 @@ def create_alignment_breakdown_file(config: Config, deutero: bool) -> None:
 def analyze(
     config: Config,
     exp_name: str,
+    recount: bool = False,
     recalculate: bool = False,
     deutero: bool = False,
     create_summaries: bool = False,
@@ -516,7 +517,7 @@ def analyze(
     if len(scripture_files) > 0:
         file_patterns = ";".join([f.name for f in scripture_files])
         collect_verse_counts(
-            environment.mt_scripture_dir, config.exp_dir, file_patterns, deutero, recalculate, environment=environment
+            environment.mt_scripture_dir, config.exp_dir, file_patterns, deutero, recount, environment=environment
         )
 
     get_corpus_stats(config, exp_name, recalculate, deutero, environment)
@@ -531,7 +532,7 @@ def analyze(
             config.exp_dir,
             ";".join(all_projects),
             deutero,
-            recalculate,
+            recount,
             environment=environment,
         )
 
@@ -589,6 +590,7 @@ def main() -> None:
     analyze(
         config=config,
         exp_name=clearml.name,
+        recount=args.recalculate,
         recalculate=args.recalculate,
         deutero=args.deutero,
         create_summaries=args.create_summaries,

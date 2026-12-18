@@ -111,7 +111,9 @@ def collect_verse_counts(
             verse_counts_df = None
 
     if verse_counts_df is None:
-        verse_counts_df = pd.DataFrame(columns=["Books", "Total", "OT", "NT", "DT"] + OT_CANON + NT_CANON + DT_CANON)
+        verse_counts_df = pd.DataFrame(
+            columns=["Books", "Total", "OT", "NT", "DT"] + OT_CANON + NT_CANON + DT_CANON, dtype=float
+        )
         verse_counts_df["file"] = project_names
         verse_counts_df = verse_counts_df.set_index("file")
 
@@ -128,7 +130,9 @@ def collect_verse_counts(
             LOGGER.warning(f"Cannot read {verse_percentages_path}: {e}. Creating new dataframe.")
             verse_percentages_df = None
     if verse_percentages_df is None:
-        verse_percentages_df = pd.DataFrame(columns=["Total", "OT", "NT", "DT"] + OT_CANON + NT_CANON + DT_CANON)
+        verse_percentages_df = pd.DataFrame(
+            columns=["Total", "OT", "NT", "DT"] + OT_CANON + NT_CANON + DT_CANON, dtype=float
+        )
         verse_percentages_df["file"] = project_names
         verse_percentages_df = verse_percentages_df.set_index("file")
 
