@@ -139,13 +139,13 @@ class PosteditorFactory:
         self._client_factory = client_factory
         self._config = merge_dict(
             {
-                "model": "openai/gpt-6.1-terra",
-                "provider": None,
-                "num_examples": 50,
+                "model": "openai/gpt-6.1-sol",
+                "provider": ["openai/flex", "openai"],
+                "num_examples": 300,
                 "example_retrieval": "coverage",
                 "context_verses": 2,
                 "max_workers": 8,
-                "segments_per_request": 1,
+                "segments_per_request": 15,
                 "max_attempts": 3,
                 "source_language": None,
                 "target_language": None,
@@ -189,9 +189,16 @@ class PosteditorFactory:
 
     def _request_parameters(self) -> Dict[str, Any]:
         routing: Dict[str, Any] = {}
-        if self._config["provider"]:
-            routing["provider"] = {"only": [self._config["provider"]], "allow_fallbacks": False}
+        providers = self._providers()
+        if providers:
+            routing["provider"] = {"only": providers, "order": providers, "allow_fallbacks": False}
         return merge_dict(routing, self._config["openrouter"])
+
+    def _providers(self) -> List[str]:
+        provider = self._config["provider"]
+        if not provider:
+            return []
+        return [provider] if isinstance(provider, str) else list(provider)
 
     def _example_retrieval_method(self) -> ExampleRetrievalMethod:
         method = self._config["example_retrieval"]

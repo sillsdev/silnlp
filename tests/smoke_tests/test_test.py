@@ -165,7 +165,7 @@ def test_test_does_not_postedit_the_same_predictions_twice():
 
 def test_the_verses_around_a_test_verse_come_from_the_source_text(tmp_path: Path):
     environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
-    exp_dir = copy_experiment(environment, lambda config: None)
+    exp_dir = copy_experiment(environment, postedit_one_verse_per_request)
     config = load_config(EXPERIMENT_NAME, environment)
     training_source = "We love, because He first loved us."
     training_target = "Nosotros amamos, porque Él nos amó primero."
@@ -191,7 +191,7 @@ def test_the_verses_around_a_test_verse_come_from_the_source_text(tmp_path: Path
 
 def test_a_range_in_the_source_text_is_one_verse_of_context(tmp_path: Path):
     environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
-    copy_experiment(environment, lambda config: None)
+    copy_experiment(environment, postedit_one_verse_per_request)
     config = load_config(EXPERIMENT_NAME, environment)
     range_source = (
         "for whenever our heart condemns us, God is greater than our heart, and he knows everything. Beloved, if our "
@@ -281,6 +281,10 @@ def copy_experiment(environment: SilNlpEnv, change_config: Callable[[dict], None
     change_config(config)
     config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return exp_dir
+
+
+def postedit_one_verse_per_request(config: dict) -> None:
+    config["infer"]["posteditor"] = {"segments_per_request": 1}
 
 
 def run_test_step_with_passage_consistency(environment: SilNlpEnv, client: MockLlmCompletionClient) -> None:
