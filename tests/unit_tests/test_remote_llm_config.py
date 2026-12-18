@@ -59,7 +59,8 @@ from silnlp.nmt.remote_llm_config import (
     TranslationLabelRemover,
 )
 from silnlp.nmt.translate import DryRunTranslator, TranslationTask
-from silnlp.nmt.usage_estimate import LiteLLMPriceList, RequestCostEstimator, PriceList, RequestEstimate, UsageEstimator
+
+from silnlp.nmt.usage_estimate import LiteLLMPriceList, PriceList, RequestCostEstimator, RequestEstimate, UsageEstimator
 from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
 
 EN = Language("en", "English")
@@ -224,7 +225,14 @@ def make_config(exp_dir: Path, **overrides) -> RemoteLLMConfig:
             config[key] = value
     # Fewer examples than the default, so that a test's small training corpus is not sent whole.
     config.setdefault("infer", {}).setdefault("prompt", {}).setdefault("num_examples", 10)
+    # One request per segment, which most of these tests count on.
+    config["infer"].setdefault("infer_batch_size", 1)
     return RemoteLLMConfig(exp_dir, config, Mock())
+
+
+def test_model_defaults_to_gpt_6_1_sol_on_openrouter(tmp_path: Path):
+    config = RemoteLLMConfig(tmp_path, {"model_type": "remote_llm", "data": {"corpus_pairs": []}}, Mock())
+    assert config.model == "openrouter/openai/gpt-6.1-sol"
 
 
 def test_config_defaults(tmp_path: Path):
@@ -232,8 +240,8 @@ def test_config_defaults(tmp_path: Path):
         tmp_path, {"model_type": "remote_llm", "model": "gpt-4o", "data": {"corpus_pairs": []}}, Mock()
     )
     assert config.get_prompt()["example_selection"]["method"] == "coverage"
-    assert config.get_prompt()["num_examples"] == 100
-    assert config.get_infer_batch_size() == 1
+    assert config.get_prompt()["num_examples"] == 300
+    assert config.get_infer_batch_size() == 25
     assert config.infer["num_retries"] == 8
     assert config.infer["reuse_saved_replies"] is True
     assert config.infer["copy_exact_matches"] is True
