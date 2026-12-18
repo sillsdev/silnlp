@@ -3,10 +3,10 @@ from pathlib import Path
 from typing import FrozenSet, List, Set
 
 import pandas as pd
-from environment import SilNlpEnv
 from machine.scripture import ALL_BOOK_IDS, book_id_to_number, is_nt, is_ot
 
 from .collect_verse_counts import collect_verse_counts
+from .environment import SilNlpEnv
 
 
 class VerseCountCollector:
