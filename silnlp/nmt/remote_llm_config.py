@@ -903,13 +903,13 @@ class RemoteLLMConfig(LLMConfig[PromptMessages]):
                 },
                 "infer": {
                     "prompt": {
-                        "num_examples": 100,
+                        "num_examples": 300,
                         "example_selection": {"method": CoverageExampleRetriever.method, "model": None},
                         "batch_system_message": None,
                         "batch_instruction_template": None,
                         "back_translation": False,
                     },
-                    "infer_batch_size": 1,
+                    "infer_batch_size": 25,
                     "num_drafts": 1,
                     "temperature": 0.2,
                     "max_new_tokens": 4096,
@@ -924,7 +924,7 @@ class RemoteLLMConfig(LLMConfig[PromptMessages]):
                     # Passed straight through to litellm.completion (api_base, extra_headers, ...).
                     "litellm": {},
                 },
-                "model": "",
+                "model": "openrouter/openai/gpt-6.1-sol",
             },
         )
 

@@ -722,6 +722,33 @@ class OnboardingReportCreator:
         ).to_csv(self.report_path, index=False)
 
 
+class ConfigProjectNames:
+    def __init__(self, key: str, value: object) -> None:
+        if value is None:
+            names = []
+        elif isinstance(value, list):
+            names = value
+        else:
+            # Iterating a single name as a string would treat each letter as a project.
+            names = [value]
+        not_names = [name for name in names if not self._is_project_name(name)]
+        if not_names:
+            listed = ", ".join(repr(name) for name in not_names)
+            raise ValueError(
+                f"{key} must contain Paratext project names, but was read as {value!r}. "
+                f"Not project names: {listed}. In a config file, write one '- name' per line, and put quotes "
+                "around names that YAML reads as something else, such as 'NO' or '1984'."
+            )
+        self._names: List[str] = names
+
+    def _is_project_name(self, name: object) -> bool:
+        # Paratext short names have no spaces or commas, so those mean a list was written on one line.
+        return isinstance(name, str) and name != "" and not re.search(r"[\s,]", name)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._names)
+
+
 class OnboardingRequest:
     def __init__(
         self,
@@ -763,7 +790,7 @@ class OnboardingRequest:
                 )
             )
 
-        reference_project_names = onboarding_config.get("ref_projects", [])
+        reference_project_names = ConfigProjectNames("ref_projects", onboarding_config.get("ref_projects"))
         for ref_project_name in reference_project_names:
             if any(p.project_name == ref_project_name for p in self.reference_projects):
                 continue

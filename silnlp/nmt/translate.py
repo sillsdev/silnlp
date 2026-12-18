@@ -1,6 +1,7 @@
 import argparse
 import logging
 import os
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Generator, Iterable, List, Optional, Tuple, Union
@@ -8,16 +9,18 @@ from typing import Generator, Iterable, List, Optional, Tuple, Union
 from machine.corpora import UsfmFileTextCorpus, create_versification_ref_corpus, extract_scripture_corpus
 from machine.scripture import book_number_to_id, get_chapters
 
-from silnlp.common.corpus import load_corpus
-
+from ..common.alignment_training_corpus import AlignmentTrainingCorpus
+from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
-from ..common.paratext import book_file_name_digits
-from ..common.postprocessor import PostprocessConfig, PostprocessHandler
+from ..common.paratext import book_file_name_digits, get_iso
+from ..common.context_verses import TrainingCorpus
+from ..common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
 from ..common.translation_data_structures import SentenceTranslationGroup
 from ..common.translator import CONFIDENCE_SUFFIX, Translator
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import CheckpointType, Config, DryRunModel, NMTModel
+from .postedit_experiment_data import PosteditExperimentData
 from .quality_estimation import estimate_quality
 
 LOGGER = logging.getLogger((__package__ or "") + ".translate")
@@ -116,6 +119,7 @@ class TranslationTask:
     model: Optional[NMTModel] = None
     environment: SilNlpEnv = SilNlpEnv.create_standard_environment()
     dry_run: bool = False
+    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
 
     def translate_books(
         self,
@@ -126,7 +130,7 @@ class TranslationTask:
         produce_multiple_translations: bool = False,
         save_confidences: bool = False,
         linregress_path: Optional[Path] = None,
-        postprocess_handler: Optional[PostprocessHandler] = None,
+        draft_options: Optional[DraftOptions] = None,
         tags: Optional[List[str]] = None,
         vref: bool = False,
     ) -> None:
@@ -135,7 +139,7 @@ class TranslationTask:
             experiment_suffix=f"_{self.checkpoint}_{[book_number_to_id(book) for book in book_nums.keys()]}"
         )
         confidence_files: List[Path] = []
-        with translator:
+        with translator, ExitStack() as stack:
             if src_project is None:
                 if len(config.src_projects) != 1:
                     raise RuntimeError("A source project must be specified.")
@@ -170,8 +174,17 @@ class TranslationTask:
             if translator.produces_translations():
                 output_dir.mkdir(exist_ok=True, parents=True)
 
-            src_training_rows = list(load_corpus(config.exp_dir / config.train_src_detok_filename()))
-            trg_training_rows = list(load_corpus(config.exp_dir / config.train_trg_detok_filename()))
+            alignment_training_corpus = AlignmentTrainingCorpus(
+                config.exp_dir / config.train_src_detok_filename(), config.exp_dir / config.train_trg_detok_filename()
+            )
+            posteditor = self._create_posteditor(
+                stack,
+                config,
+                translator,
+                draft_options,
+                get_iso(src_project_dir),
+                trg_iso,
+            )
 
             translation_failed: List[str] = []
             for book_num, chapters in book_nums.items():
@@ -184,15 +197,15 @@ class TranslationTask:
                         book,
                         output_path,
                         trg_iso,
-                        src_training_rows,
-                        trg_training_rows,
+                        alignment_training_corpus,
                         produce_multiple_translations,
                         save_confidences,
                         chapters if chapters else None,
                         trg_project,
-                        postprocess_handler,
+                        draft_options,
                         config.corpus_pairs,
                         tags,
+                        posteditor,
                     )
                     if vref and translator.produces_translations():
                         num_drafts = config.infer.get("num_drafts", 1)
@@ -220,7 +233,7 @@ class TranslationTask:
         produce_multiple_translations: bool = False,
         save_confidences: bool = False,
         linregress_path: Optional[Path] = None,
-        postprocess_handler: Optional[PostprocessHandler] = None,
+        draft_options: Optional[DraftOptions] = None,
         tags: Optional[List[str]] = None,
         vref: bool = False,
     ) -> None:
@@ -228,7 +241,7 @@ class TranslationTask:
             experiment_suffix=f"_{self.checkpoint}_{os.path.basename(src)}"
         )
         confidence_files: List[Path] = []
-        with translator:
+        with translator, ExitStack() as stack:
             if src_iso is None:
                 src_iso = config.default_test_src_iso
                 if src_iso == "" and len(config.src_isos) > 0:
@@ -260,8 +273,11 @@ class TranslationTask:
             else:
                 src_file_paths = list(p for p in src_path.rglob("*.*") if p.is_file())
 
-            src_training_rows: Optional[List[str]] = None
-            trg_training_rows: Optional[List[str]] = None
+            alignment_training_corpus = AlignmentTrainingCorpus(
+                config.exp_dir / config.train_src_detok_filename(), config.exp_dir / config.train_trg_detok_filename()
+            )
+            posteditor: Optional[DraftPosteditor] = None
+            is_posteditor_created = False
             for src_file_path in src_file_paths:
                 if trg_path.is_dir():
                     if src_path.is_file():
@@ -296,21 +312,29 @@ class TranslationTask:
                         src_file_path, trg_file_path, src_iso, trg_iso, produce_multiple_translations, tags
                     )
                 elif ext == ".usfm" or ext == ".sfm":
-                    if src_training_rows is None or trg_training_rows is None:
-                        src_training_rows = list(load_corpus(config.exp_dir / config.train_src_detok_filename()))
-                        trg_training_rows = list(load_corpus(config.exp_dir / config.train_trg_detok_filename()))
+                    # Only USFM files are post-edited, so no posteditor is created unless one is translated
+                    if not is_posteditor_created:
+                        posteditor = self._create_posteditor(
+                            stack,
+                            config,
+                            translator,
+                            draft_options,
+                            src_iso,
+                            trg_iso,
+                        )
+                        is_posteditor_created = True
                     translator.translate_usfm(
                         src_file_path,
                         trg_file_path,
                         src_iso,
                         trg_iso,
-                        src_training_rows=src_training_rows,
-                        trg_training_rows=trg_training_rows,
+                        alignment_training_corpus=alignment_training_corpus,
                         produce_multiple_translations=produce_multiple_translations,
                         save_confidences=save_confidences,
-                        postprocess_handler=postprocess_handler,
+                        draft_options=draft_options,
                         training_corpus_pairs=config.corpus_pairs,
                         tags=tags,
+                        posteditor=posteditor,
                     )
                     if vref and translator.produces_translations():
                         num_drafts = config.infer.get("num_drafts", 1)
@@ -323,6 +347,30 @@ class TranslationTask:
             LOGGER.info("Running quality estimation...")
             estimate_quality(linregress_path, confidence_files)
             LOGGER.info("Quality estimation completed.")
+
+    def _create_posteditor(
+        self,
+        stack: ExitStack,
+        config: Config,
+        translator: Translator,
+        draft_options: Optional[DraftOptions],
+        src_iso: str,
+        trg_iso: str,
+    ) -> Optional[DraftPosteditor]:
+        if (
+            draft_options is None
+            or not draft_options.is_posteditor_required()
+            or not translator.produces_translations()
+        ):
+            return None
+        posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {}, self.completion_client_factory)
+        training_corpus = TrainingCorpus(PosteditExperimentData(config).load_training_rows())
+        try:
+            # Only the text being translated supplies the verses around a verse, as other source text may differ
+            return stack.enter_context(posteditor_factory.create_posteditor(src_iso, trg_iso, training_corpus, []))
+        except MissingApiKeyError as error:
+            LOGGER.warning(f"Skipping post-editing: {error}")
+            return None
 
     def _init_translation_task(self, experiment_suffix: str) -> Tuple[Translator, Config, str]:
         clearml = SILClearML(
@@ -449,6 +497,13 @@ def main() -> None:
         help="The quote convention for the target project. If not specified, it will be detected automatically.",
     )
     parser.add_argument(
+        "--passage-consistency",
+        default=False,
+        action="store_true",
+        help="For files in USFM format, post-edit the draft with an LLM for consistency with neighbouring verses "
+        + "('-c' in the file name). LLM settings are read from infer.posteditor in config.yml.",
+    )
+    parser.add_argument(
         "--vref",
         default=False,
         action="store_true",
@@ -531,9 +586,10 @@ def main() -> None:
         clearml_tag=args.clearml_tag,
         environment=environment,
         dry_run=args.dry_run,
+        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
     )
 
-    postprocess_handler = PostprocessHandler([PostprocessConfig(vars(args), environment)], environment=environment)
+    draft_options = DraftOptions([vars(args)], environment)
 
     if len(args.books) > 0:
         if args.debug:
@@ -551,7 +607,7 @@ def main() -> None:
             args.multiple_translations,
             args.save_confidences,
             linregress_path,
-            postprocess_handler,
+            draft_options,
             vref=args.vref,
         )
     elif args.src is not None:
@@ -570,7 +626,7 @@ def main() -> None:
             args.multiple_translations,
             args.save_confidences,
             linregress_path,
-            postprocess_handler,
+            draft_options,
             vref=args.vref,
         )
     else:

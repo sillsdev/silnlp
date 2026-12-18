@@ -730,3 +730,64 @@ def test_an_existing_extract_is_found_when_extraction_did_not_run(tmp_path: Path
     project = OnboardingProject("MAIN", ProjectType.MAIN, False, environment)
 
     assert project.get_extract_path() == extract_path
+
+
+def _reference_project_names(tmp_path: Path, ref_projects) -> list:
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    request = OnboardingRequest(
+        {"onboarding": {"main_project": "MAIN", "ref_projects": ref_projects}},
+        environment,
+    )
+    return [project.project_name for project in request.reference_projects]
+
+
+def test_a_single_reference_project_name_is_read_as_one_project(tmp_path: Path):
+    assert _reference_project_names(tmp_path, "REF") == ["REF"]
+
+
+def test_a_null_reference_project_list_is_read_as_no_projects(tmp_path: Path):
+    assert _reference_project_names(tmp_path, None) == []
+
+
+def test_a_reference_project_list_is_read_in_order(tmp_path: Path):
+    assert _reference_project_names(tmp_path, ["REF1", "REF2"]) == ["REF1", "REF2"]
+
+
+def test_a_reference_project_name_read_as_a_boolean_is_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: False"):
+        _reference_project_names(tmp_path, False)
+
+
+def test_a_boolean_inside_the_reference_project_list_is_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: False"):
+        _reference_project_names(tmp_path, ["REF", False])
+
+
+def test_a_reference_project_name_read_as_a_number_is_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: 83"):
+        _reference_project_names(tmp_path, [83])
+
+
+def test_a_blank_entry_in_the_reference_project_list_is_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: None"):
+        _reference_project_names(tmp_path, ["REF", None])
+
+
+def test_a_reference_project_mapping_is_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="ref_projects must contain Paratext project names"):
+        _reference_project_names(tmp_path, {"REF": None})
+
+
+def test_an_empty_reference_project_name_is_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: ''"):
+        _reference_project_names(tmp_path, "")
+
+
+def test_reference_project_names_written_on_one_line_with_a_comma_are_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: 'REF1, REF2'"):
+        _reference_project_names(tmp_path, "REF1, REF2")
+
+
+def test_reference_project_names_written_on_one_line_with_a_space_are_rejected(tmp_path: Path):
+    with pytest.raises(ValueError, match="Not project names: 'REF1 REF2'"):
+        _reference_project_names(tmp_path, "REF1 REF2")
