@@ -16,3 +16,7 @@ class TokenCounter(ABC):
                 return None
             total += tokens
         return total
+
+    # Some providers bill a reply for tokens that wrap its text, which the text's own count leaves out.
+    def count_reply_tokens(self, text_tokens: int) -> int:
+        return text_tokens
