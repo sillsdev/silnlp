@@ -1,0 +1,27 @@
+Project Type,Main,Draft Source,Back Translation,Notes and Flags
+Name on Bucket,ONBOARDING_TEST_MAIN,ONBOARDING_TEST_DRAFT_SOURCE,ONBOARDING_TEST_BT,
+Short Name,LS1910,BSB,engWEB14,
+Name,Louis Segond 1910 Original Corrected,Berean Study Bible,World English Bible (American Edition),
+ISO Code,fr,en,en,
+Language,French,English,English,
+Language in NLLB,yes,yes,yes,
+Script,Latn,Latn,Latn,
+Script in NLLB,yes,yes,yes,
+Normalization,NFC,NFC,Undefined,Normalization is not NFC
+Versification,1;2,4,4,Source Versification does not match Main Project
+Versification Error Count,0,0,0,
+Verse Count,2470,2465,2465,
+Range Line Count,1,0,0,
+Alignment with Main,,0.4294,0.4586,
+Key Terms Type,Major,Major,Major,
+Key Terms Count,0,0,0,
+Key Terms Glosses Exist,yes,yes,yes,
+Mean Tokens Per Verse,39.13,,,
+Mean Char Per Token,3.347,,,
+Number of Added Tokens,0,,,
+Number of Verses Truncated,0,,,
+Completed Books,JHN;ACT;ROM;1JN,JON;1JN,JON;JHN;1JN,
+Books for Training,,yes,yes,No Reference project has all books needed for training.
+Books to Translate,1JN,yes,yes,
+Books Missing/Incomplete,,,,
+Extra Books,JHN;ACT;ROM;1JN,JON,JON;JHN,

@@ -5,3 +5,5 @@ translate:
 options:
   - paragraph_behavior: place
     denormalize_quotation_marks: true
+    # There is no Paratext project for the RV09 target to detect the quote convention from
+    target_quote_convention: western_european

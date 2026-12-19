@@ -18,8 +18,7 @@ EXPERIMENT_NAME = "test_experiment_remote_llm"
 
 
 def test_remote_llm_experiment_full_pipeline():
-    # Like test_experiment.py, this runs the full pipeline and needs an active MinIO connection
-    # for the "Scripture"/"Paratext" data. No LLM provider is contacted; the client is mocked.
+    # Like test_experiment.py, this runs the full pipeline. No LLM provider is contacted; the client is mocked.
     environment = set_up_environment()
     exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
     delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)

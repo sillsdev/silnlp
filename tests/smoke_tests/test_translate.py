@@ -121,7 +121,7 @@ def test_translate_usfm_file():
     check_last_checkpoint_was_used(model_provider_factory, exp_dir)
     draft_path = get_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
     num_verses = check_usfm_file_draft(draft_path, PARAGRAPHS_MOVED_REMARK, model_provider_factory.translation)
-    check_usfm_file_draft(
+    check_placed_usfm_file_draft(
         variant_draft_path(draft_path, place, environment),
         PARAGRAPHS_PLACED_REMARK,
         model_provider_factory.translation,
@@ -157,11 +157,11 @@ def test_each_option_is_written_as_its_own_draft():
     draft_path = get_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
     num_verses = check_usfm_file_draft(draft_path, PARAGRAPHS_MOVED_REMARK, model_provider_factory.translation)
     check_usfm_confidences(draft_path, num_verses)
-    check_usfm_file_draft(
+    check_placed_usfm_file_draft(
         variant_draft_path(draft_path, place, environment), PARAGRAPHS_PLACED_REMARK, model_provider_factory.translation
     )
     postedited_path = variant_draft_path(draft_path, placed_passage_consistency, environment)
-    num_postedited_verses = check_usfm_file_draft(
+    num_postedited_verses = check_placed_usfm_file_draft(
         postedited_path, f"{POST_EDIT_REMARK} {PARAGRAPHS_PLACED_REMARK}", client.postedit
     )
     assert num_postedited_verses == num_verses
@@ -182,7 +182,7 @@ def test_each_option_is_written_as_its_own_draft():
     assert len(client.requests) == num_verses
     # 3JN 1:2 is a training verse, so the verses next to it show its target as context
     passages = [messages[-1]["content"].split("<passage_context>")[-1] for messages in client.requests]
-    assert any("Amado, ruego que seas prosperado" in passage for passage in passages)
+    assert any("Amado, yo deseo que tú seas prosperado" in passage for passage in passages)
     assert client.closed
 
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
@@ -339,6 +339,13 @@ def check_usfm_file_draft(draft_path: Path, expected_paragraph_remark: str, expe
     return check_draft_verses(lines, expected_translation)
 
 
+def check_placed_usfm_file_draft(draft_path: Path, expected_paragraph_remark: str, expected_translation: str) -> int:
+    lines = read_lines(draft_path)
+    check_no_blank_lines(lines)
+    check_draft_remark(lines, f"file {SOURCE_USFM_FILE_NAME}", expected_paragraph_remark)
+    return check_placed_draft_verses(lines, expected_translation)
+
+
 def check_placed_markers_draft(draft_path: Path):
     # The mock draft repeats one sentence, so where the aligner puts each paragraph break is arbitrary
     lines = read_lines(draft_path)
@@ -365,6 +372,15 @@ def check_draft_verses(lines: List[str], expected_translation: str) -> int:
     for verse in verses:
         assert verse.endswith(expected_translation)
     return len(verses)
+
+
+def check_placed_draft_verses(lines: List[str], expected_translation: str) -> int:
+    # The aligner may place a paragraph break before a verse's text, which then follows the break's marker line
+    verse_texts = " ".join(lines).split("\\v ")[1:]
+    assert len(verse_texts) > 0
+    for verse_text in verse_texts:
+        assert verse_text.count(expected_translation) == 1
+    return len(verse_texts)
 
 
 def check_vref_export(draft_path: Path, num_verses: int):

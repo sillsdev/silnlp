@@ -1,20 +1,20 @@
-spa_Latn ▁Pablo , ▁pr ision ero ▁de ▁Cristo ▁Jesús , ▁y ▁el ▁hermano ▁Timoteo : ▁A ▁Filem ón ▁nuestro ▁am ado ▁hermano ▁y ▁colabor ador , </s>
-spa_Latn ▁Gra cia ▁a ▁vosotros ▁y ▁paz ▁de ▁parte ▁de ▁Dios ▁nuestro ▁Padre ▁y ▁del ▁Señor ▁Jesucristo . </s>
-spa_Latn ▁Do y ▁gracias ▁a ▁mi ▁Dios ▁siempre , ▁haciendo ▁men ción ▁de ▁ti ▁en ▁mis ▁ora ciones , </s>
-spa_Latn ▁porque ▁o igo ▁de ▁tu ▁amor ▁y ▁de ▁la ▁fe ▁que ▁tienes ▁hacia ▁el ▁Señor ▁Jesús ▁y ▁hacia ▁todos ▁los ▁sant os ; </s>
-spa_Latn ▁y ▁ru ego ▁que ▁la ▁comuni ón ▁de ▁tu ▁fe ▁lle gue ▁a ▁ser ▁eficaz ▁por ▁el ▁conoc imiento ▁de ▁todo ▁lo ▁bueno ▁que ▁hay ▁en ▁vosotros ▁mediante ▁Cristo . </s>
-spa_Latn ▁Pues ▁he ▁llegado ▁a ▁tener ▁mucho ▁go zo ▁y ▁con su elo ▁en ▁tu ▁amor , ▁porque ▁los ▁coraz ones ▁de ▁los ▁sant os ▁han ▁sido ▁con fort ados ▁por ▁ti , ▁hermano . </s>
-spa_Latn ▁no ▁obstante , ▁por ▁causa ▁del ▁amor ▁que ▁te ▁tengo , ▁te ▁ru ego , ▁siendo ▁como ▁soy , ▁Pablo , ▁anci ano , ▁y ▁ahora ▁también ▁pr ision ero ▁de ▁Cristo ▁Jesús , </s>
-spa_Latn ▁te ▁ru ego ▁por ▁mi ▁hijo ▁On és imo , ▁a ▁quien ▁he ▁eng end rado ▁en ▁mis ▁prisi ones , </s>
-spa_Latn ▁Si ▁me ▁tienes ▁pues ▁por ▁compañ ero , ▁ac é pt alo ▁como ▁me ▁aceptar ías ▁a ▁mí . </s>
-spa_Latn ▁Y ▁si ▁te ▁ha ▁perjudi cado ▁en ▁alguna ▁forma , ▁o ▁te ▁debe ▁algo , ▁cár g alo ▁a ▁mi ▁cuenta . </s>
-spa_Latn ▁Te ▁salu da ▁Epa fras , ▁mi ▁compañ ero ▁de ▁prisión ▁en ▁Cristo ▁Jesús ; </s>
-spa_Latn ▁Gra cia , ▁miseric ordia ▁y ▁paz ▁serán ▁con ▁nosotros , ▁de ▁Dios ▁Padre ▁y ▁de ▁Jesucristo , ▁Hi jo ▁del ▁Padre , ▁en ▁verdad ▁y ▁amor . </s>
-spa_Latn ▁Mu cho ▁me ▁alegr é ▁al ▁encontrar ▁algunos ▁de ▁tus ▁hijos ▁andando ▁en ▁la ▁verdad , ▁tal ▁como ▁hemos ▁recib ido ▁mand amiento ▁del ▁Padre . </s>
-spa_Latn ▁Todo ▁el ▁que ▁se ▁des vía ▁y ▁no ▁permane ce ▁en ▁la ▁enseñ anza ▁de ▁Cristo , ▁no ▁tiene ▁a ▁Dios ; ▁el ▁que ▁permane ce ▁en ▁la ▁enseñ anza ▁tiene ▁tanto ▁al ▁Padre ▁como ▁al ▁Hi jo . </s>
-spa_Latn ▁El ▁anci ano ▁al ▁am ado ▁G ayo , ▁a ▁quien ▁yo ▁amo ▁en ▁verdad . </s>
-spa_Latn ▁Am ado , ▁estás ▁obr ando ▁fiel mente ▁en ▁lo ▁que ▁haces ▁por ▁los ▁hermanos , ▁y ▁sobre ▁todo ▁cuando ▁se ▁trata ▁de ▁extra ños ; </s>
-spa_Latn ▁pues ▁ellos ▁dan ▁testimoni o ▁de ▁tu ▁amor ▁ante ▁la ▁iglesia . ▁Har ás ▁bien ▁en ▁ayudar les ▁a ▁pros egu ir ▁su ▁viaje ▁de ▁una ▁manera ▁dig na ▁de ▁Dios . </s>
-spa_Latn ▁Pues ▁ellos ▁sali eron ▁por ▁amor ▁al ▁N ombre , ▁no ▁acept ando ▁nada ▁de ▁los ▁genti les . </s>
-spa_Latn ▁Por ▁tanto , ▁debemos ▁ac oger ▁a ▁tales ▁hombres , ▁para ▁que ▁se amos ▁colabor adores ▁en ▁pro ▁de ▁la ▁verdad . </s>
-spa_Latn ▁Ten ía ▁muchas ▁cosas ▁que ▁escribir te , ▁pero ▁no ▁quiero ▁escrib ír te las ▁con ▁pl uma ▁y ▁tinta , </s>
+spa_Latn ▁P AB LO , ▁pr ision ero ▁de ▁Jesucristo , ▁y ▁el ▁hermano ▁Timoteo , ▁á ▁Filem ón ▁am ado , ▁y ▁co ad jut or ▁nuestro ; </s>
+spa_Latn ▁Gra cia ▁á ▁vosotros ▁y ▁paz ▁de ▁Dios ▁nuestro ▁Padre , ▁y ▁del ▁Señor ▁Jesucristo . </s>
+spa_Latn ▁Do y ▁gracias ▁á ▁mi ▁Dios , ▁haciendo ▁siempre ▁memoria ▁de ▁ti ▁en ▁mis ▁ora ciones . </s>
+spa_Latn ▁O yendo ▁tu ▁car idad , ▁y ▁la ▁fe ▁que ▁tienes ▁en ▁el ▁Señor ▁Jesús , ▁y ▁para ▁con ▁todos ▁los ▁sant os ; </s>
+spa_Latn ▁Para ▁que ▁la ▁comunicación ▁de ▁tu ▁fe ▁sea ▁eficaz , ▁en ▁el ▁conoc imiento ▁de ▁todo ▁el ▁bien ▁que ▁está ▁en ▁vosotros , ▁por ▁Cristo ▁Jesús . </s>
+spa_Latn ▁Porque ▁tenemos ▁gran ▁go zo ▁y ▁conso lación ▁de ▁tu ▁car idad , ▁de ▁que ▁por ▁ti , ▁oh ▁hermano , ▁han ▁sido ▁recre adas ▁las ▁entra ñas ▁de ▁los ▁sant os . </s>
+spa_Latn ▁Ru é go ▁te ▁más ▁bien ▁por ▁amor , ▁siendo ▁tal ▁cual ▁soy , ▁Pablo ▁viejo , ▁y ▁aun ▁ahora ▁pr ision ero ▁de ▁Jesucristo : </s>
+spa_Latn ▁Ru é go te ▁por ▁mi ▁hijo ▁On és imo , ▁que ▁he ▁eng end rado ▁en ▁mis ▁prisi ones , </s>
+spa_Latn ▁Así ▁que , ▁si ▁me ▁tienes ▁por ▁compañ ero , ▁rec í bele ▁como ▁á ▁mi . </s>
+spa_Latn ▁Y ▁si ▁en ▁algo ▁te ▁da ñó , ▁ó ▁te ▁debe , ▁pon lo ▁á ▁mi ▁cuenta . </s>
+spa_Latn ▁Te ▁sal udan ▁Epa fras , ▁mi ▁compañ ero ▁en ▁la ▁prisión ▁por ▁Cristo ▁Jesús , </s>
+spa_Latn ▁Sea ▁con ▁vosotros ▁gra cia , ▁miseric ordia , ▁y ▁paz ▁de ▁Dios ▁Padre , ▁y ▁del ▁Señor ▁Jesucristo , ▁Hi jo ▁del ▁Padre , ▁en ▁verdad ▁y ▁en ▁amor . </s>
+spa_Latn ▁Mu cho ▁me ▁he ▁go zado , ▁porque ▁he ▁hal lado ▁de ▁tus ▁hijos , ▁que ▁andan ▁en ▁verdad , ▁como ▁nosotros ▁hemos ▁recib ido ▁el ▁mand amiento ▁del ▁Padre . </s>
+spa_Latn ▁Cual quiera ▁que ▁se ▁re bela , ▁y ▁no ▁perse vera ▁en ▁la ▁doctr ina ▁de ▁Cristo , ▁no ▁tiene ▁á ▁Dios : ▁el ▁que ▁perse vera ▁en ▁la ▁doctr ina ▁de ▁Cristo , ▁el ▁tal ▁tiene ▁al ▁Padre ▁y ▁al ▁Hi jo . </s>
+spa_Latn ▁EL ▁anci ano ▁al ▁muy ▁am ado ▁Gai o , ▁al ▁cual ▁yo ▁amo ▁en ▁verdad . </s>
+spa_Latn ▁Am ado , ▁fiel mente ▁haces ▁todo ▁lo ▁que ▁haces ▁para ▁con ▁los ▁hermanos , ▁y ▁con ▁los ▁extr an jeros , </s>
+spa_Latn ▁Los ▁cuales ▁han ▁dado ▁testimoni o ▁de ▁tu ▁amor ▁en ▁presencia ▁de ▁la ▁iglesia : ▁á ▁los ▁cuales ▁si ▁ayud ares ▁como ▁convi ene ▁según ▁Dios , ▁har ás ▁bien . </s>
+spa_Latn ▁Porque ▁ellos ▁parti eron ▁por ▁amor ▁de ▁su ▁nombre , ▁no ▁tom ando ▁nada ▁de ▁los ▁Genti les . </s>
+spa_Latn ▁Nosotros , ▁pues , ▁debemos ▁recibir ▁á ▁los ▁tales , ▁para ▁que ▁se amos ▁cooper adores ▁á ▁la ▁verdad . </s>
+spa_Latn ▁Yo ▁tenía ▁muchas ▁cosas ▁que ▁escribir te ; ▁em pero ▁no ▁quiero ▁escribir te ▁por ▁tinta ▁y ▁pl uma : </s>

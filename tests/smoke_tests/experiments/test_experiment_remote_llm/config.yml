@@ -5,7 +5,7 @@ model: anthropic/claude-sonnet-4-5
 data:
   corpus_pairs:
   - src: en-BSB
-    trg: es-LBLA
+    trg: es-RV09
     test_size: 16
   lang_codes:
     en: English
