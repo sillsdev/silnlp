@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence
 
+from .billing_scheme import BillingScheme, DirectBillingScheme
 from .example_retrieval import LengthRatio
 from .llm_usage import RequestUsage
 from .prompt_caching import (
@@ -71,12 +72,19 @@ class RequestEstimate:
 
 
 class RequestCostEstimator:
-    """How a model would bill a request: the reasoning it adds to the reply, and its cache and prices for the prompt."""
+    """How a model would bill a request: the reasoning and hidden work it adds, and its cache and prices."""
 
-    def __init__(self, prices: PriceList, reasoning: ReasoningEstimate, caching_policy: PromptCachingPolicy) -> None:
+    def __init__(
+        self,
+        prices: PriceList,
+        reasoning: ReasoningEstimate,
+        caching_policy: PromptCachingPolicy,
+        billing_scheme: Optional[BillingScheme] = None,
+    ) -> None:
         self._prices = prices
         self._reasoning = reasoning
         self._caching_policy = caching_policy
+        self._billing_scheme = billing_scheme if billing_scheme is not None else DirectBillingScheme()
 
     @classmethod
     def of_unknown_model(cls) -> "RequestCostEstimator":
@@ -85,17 +93,18 @@ class RequestCostEstimator:
     def estimate(
         self, prompt_tokens: int, reply_tokens: int, cache_status: SharedSystemMessageCacheStatus
     ) -> RequestEstimate:
-        reasoning_tokens = self._reasoning.tokens_for(reply_tokens)
-        completion_tokens = reply_tokens + reasoning_tokens
-        prompt_token_count = self._caching_policy.split_prompt(prompt_tokens, cache_status)
-        prompt_token_count_if_cached = self._caching_policy.split_prompt_if_cached(prompt_tokens, cache_status)
-        usage = self._prices.price(prompt_token_count, completion_tokens)
+        billed = self._billing_scheme.count_billed_tokens(
+            prompt_tokens, reply_tokens, self._reasoning.tokens_for(reply_tokens)
+        )
+        prompt_token_count = self._caching_policy.split_prompt(billed.prompt_tokens, cache_status)
+        prompt_token_count_if_cached = self._caching_policy.split_prompt_if_cached(billed.prompt_tokens, cache_status)
+        usage = self._prices.price(prompt_token_count, billed.completion_tokens)
         usage_if_cached = (
             usage
             if prompt_token_count_if_cached == prompt_token_count
-            else self._prices.price(prompt_token_count_if_cached, completion_tokens)
+            else self._prices.price(prompt_token_count_if_cached, billed.completion_tokens)
         )
-        return RequestEstimate(usage, usage_if_cached, reasoning_tokens)
+        return RequestEstimate(usage, usage_if_cached, billed.reasoning_tokens)
 
     def describe_reasoning(self, reasoning_tokens: int) -> str:
         return self._reasoning.describe_total(reasoning_tokens)
@@ -112,6 +121,9 @@ class EstimateTokenCounter:
 
     def count_messages(self, messages: List[Dict[str, str]]) -> int:
         return self._required(self._token_counter.count_message_tokens(messages))
+
+    def count_reply(self, text_tokens: int) -> int:
+        return self._token_counter.count_reply_tokens(text_tokens)
 
     def _required(self, tokens: Optional[int]) -> int:
         if tokens is None:
@@ -205,4 +217,4 @@ class UsageEstimator:
         if len(texts) > 1:
             # A batched reply also numbers its lines.
             tokens += self._tokens.count("\n".join(f"{number}." for number in range(1, len(texts) + 1)))
-        return tokens
+        return self._tokens.count_reply(tokens)
