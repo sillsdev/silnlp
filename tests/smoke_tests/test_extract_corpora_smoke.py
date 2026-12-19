@@ -1,13 +1,11 @@
 import logging
 from pathlib import Path
 
-import pytest
-
 from silnlp.common.environment import SilNlpEnv
 from silnlp.common.extract_corpora import extract_corpora
 
-SOURCE_PROJECT = Path("/root/M/TEST_DIRECTORY/ONBOARDING_TEST_DRAFT_SOURCE")
-EXPECTED_RESULTS = Path("/root/M/TEST_DIRECTORY/EXTRACT_TEST_RESULTS")
+SOURCE_PROJECT = Path(__file__).parent / "data" / "onboarding_projects" / "ONBOARDING_TEST_DRAFT_SOURCE"
+EXPECTED_RESULTS = Path(__file__).parent / "expected_outputs" / "test_extract_corpora"
 
 
 class ExtractCorporaSmokeEnvironment(SilNlpEnv):
@@ -19,7 +17,6 @@ class ExtractCorporaSmokeEnvironment(SilNlpEnv):
         return self._test_data_dir
 
 
-@pytest.mark.bucket
 def test_extract_corpora_creates_expected_marked_corpus_and_project_verse_refs(tmp_path: Path, caplog) -> None:
     environment = ExtractCorporaSmokeEnvironment(tmp_path, tmp_path / "MT")
 
@@ -43,9 +40,13 @@ def test_extract_corpora_creates_expected_marked_corpus_and_project_verse_refs(t
         EXPECTED_RESULTS / "en-ONBOARDING_TEST_DRAFT_SOURCE-m.vref.txt"
     ).read_text(encoding="utf-8")
 
+    # Background threads started by earlier tests, such as transformers' safetensors check, can log here too
     actual_log_lines = [
-        f"{record.name} - {record.levelname} - {record.getMessage().replace(str(tmp_path), '/root/M')}"
+        f"{record.name} - {record.levelname} - {record.getMessage()}".replace(f"{tmp_path}/", "").replace(
+            f"{SOURCE_PROJECT.parent}/", ""
+        )
         for record in caplog.records
+        if record.name.startswith("silnlp.")
     ]
     expected_log_lines = (EXPECTED_RESULTS / "EXPECTED_EXTRACT_LOG.txt").read_text(encoding="utf-8").splitlines()
     assert actual_log_lines == expected_log_lines

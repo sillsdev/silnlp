@@ -1,0 +1,9 @@
+silnlp.common.extract_corpora - INFO - Extracting ONBOARDING_TEST_DRAFT_SOURCE...
+silnlp.common.extract_corpora - INFO - Extracted corpus file: MT/scripture/en-ONBOARDING_TEST_DRAFT_SOURCE-m.txt
+silnlp.common.extract_corpora - INFO - # of Verses: 2465
+silnlp.common.extract_corpora - INFO - # of Lines: 41899
+silnlp.common.extract_corpora - INFO - # of Range Lines: 0
+silnlp.common.extract_corpora - INFO - The number of completed verses is 2465 (out of the expected 41899).
+silnlp.common.paratext - INFO - No "TermRenderings.xml" file in project "ONBOARDING_TEST_DRAFT_SOURCE"
+silnlp.common.extract_corpora - INFO - # of Terms: 0
+silnlp.common.extract_corpora - INFO - Done.

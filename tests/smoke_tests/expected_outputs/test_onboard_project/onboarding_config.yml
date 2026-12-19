@@ -1,0 +1,21 @@
+onboarding:
+  align: true
+  bt_project:
+    overwrite: true
+    project_name: ONBOARDING_TEST_BT
+  collect_verse_counts: true
+  copy_from: null
+  datestamp: false
+  draft_source:
+    overwrite: true
+    project_name: ONBOARDING_TEST_DRAFT_SOURCE
+  extract_corpora: true
+  main_project: ONBOARDING_TEST_MAIN
+  no_clean: false
+  output_folder: _OnboardingRequests/ONBOARDING_TEST_MAIN_Request
+  overwrite: false
+  planned_books:
+  - '62'
+  ref_projects: []
+  stats: true
+  wildebeest: true
