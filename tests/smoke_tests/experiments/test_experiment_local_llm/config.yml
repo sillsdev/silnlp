@@ -3,7 +3,7 @@ model: hf-internal-testing/tiny-random-LlamaForCausalLM
 data:
   corpus_pairs:
   - src: en-BSB
-    trg: es-LBLA
+    trg: es-RV09
     test_size: 16
   lang_codes:
     en: English

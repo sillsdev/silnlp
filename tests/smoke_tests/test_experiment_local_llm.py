@@ -15,8 +15,7 @@ EXPERIMENT_NAME = "test_experiment_local_llm"
 
 
 def test_llm_experiment_full_pipeline():
-    # Like test_experiment.py, this exercises the full pipeline (preprocess -> train -> test ->
-    # translate) and assumes an active MinIO connection for the "Scripture"/"Paratext" data.
+    # Like test_experiment.py, this exercises the full pipeline (preprocess -> train -> test -> translate).
     environment = set_up_environment()
     exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
     delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)

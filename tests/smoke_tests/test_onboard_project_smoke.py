@@ -1,4 +1,5 @@
 import re
+import shutil
 from pathlib import Path
 
 from silnlp.common.environment import SilNlpEnv
@@ -16,13 +17,16 @@ def test_onboard_project_runs_a_request_with_launch_configuration_options(tmp_pa
     (tmp_path / "Paratext").mkdir(parents=True, exist_ok=True)
     (tmp_path / "Paratext" / "projects").mkdir(parents=True, exist_ok=True)
     environment = MockOnboardingEnvironment(mt_dir=tmp_path / "MT", pt_dir=tmp_path / "Paratext")
+    # Onboarding deletes files from the projects in copy_from, so it must not be given the originals
+    incoming_projects_dir = tmp_path / "incoming"
+    shutil.copytree(Path(__file__).parent / "data" / "onboarding_projects", incoming_projects_dir)
     config = {
         "onboarding": {
             "main_project": {"project_name": "ONBOARDING_TEST_MAIN"},
             "draft_source": {"project_name": "ONBOARDING_TEST_DRAFT_SOURCE", "overwrite": True},
             "bt_project": {"project_name": "ONBOARDING_TEST_BT_Resource", "overwrite": True},
             "ref_projects": [],
-            "copy_from": "/root/M/TEST_DIRECTORY",
+            "copy_from": str(incoming_projects_dir),
             "datestamp": False,
             "overwrite": False,
             "extract_corpora": True,
@@ -58,7 +62,7 @@ def test_onboard_project_runs_a_request_with_launch_configuration_options(tmp_pa
     assert (request.output_folder / "onboarding_config.yml").is_file()
     assert (request.output_folder / "onboarding.log").is_file()
 
-    expected_results = Path("/root/M/TEST_DIRECTORY/ONBOARDING_TEST_RESULTS")
+    expected_results = Path(__file__).parent / "expected_outputs" / "test_onboard_project"
     file_names = ("onboarding_config.yml", "onboarding_report.csv")
 
     for file_name in file_names:
@@ -71,9 +75,4 @@ def test_onboard_project_runs_a_request_with_launch_configuration_options(tmp_pa
             expected = re.sub(timestamp_pattern, "", expected, flags=re.MULTILINE)
         elif file_name == "onboarding_config.yml":
             actual = actual.replace(f"{tmp_path}/MT/experiments/", "")
-        for actual_line, expected_line in zip(actual.splitlines(), expected.splitlines()):
-            assert actual_line.strip() == expected_line.strip()
-
-    bt_path = Path("/root/M/TEST_DIRECTORY/ONBOARDING_TEST_BT")
-    if bt_path.is_file():
-        bt_path.unlink()
+        assert [line.strip() for line in actual.splitlines()] == [line.strip() for line in expected.splitlines()]

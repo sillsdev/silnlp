@@ -1,8 +1,8 @@
-spa_Latn ▁Porque ▁quiz á ▁por ▁esto ▁se ▁apart ó ▁de ▁ti ▁por ▁algún ▁tiempo , ▁para ▁que ▁lo ▁vol vi eras ▁a ▁recibir ▁para ▁siempre , </s>
-spa_Latn ▁Y ▁si ▁te ▁ha ▁perjudi cado ▁en ▁alguna ▁forma , ▁o ▁te ▁debe ▁algo , ▁cár g alo ▁a ▁mi ▁cuenta . </s>
-spa_Latn ▁La ▁gra cia ▁del ▁Señor ▁Jesucristo ▁sea ▁con ▁vu estro ▁espíritu . </s>
-spa_Latn ▁Por ▁esta ▁razón , ▁si ▁voy , ▁llam aré ▁la ▁atención ▁a ▁las ▁obras ▁que ▁hace , ▁acus ánd onos ▁in just amente ▁con ▁palabras ▁mali cios as ; ▁y ▁no ▁satisfe cho ▁con ▁esto , ▁él ▁mismo ▁no ▁recibe ▁a ▁los ▁hermanos , ▁se ▁lo ▁pro hí be ▁a ▁los ▁que ▁quieren ▁hacerlo ▁y ▁los ▁expul sa ▁de ▁la ▁iglesia . </s>
-spa_Latn ▁Am ado , ▁no ▁im ites ▁lo ▁malo ▁sino ▁lo ▁bueno . ▁El ▁que ▁hace ▁lo ▁bueno ▁es ▁de ▁Dios ; ▁el ▁que ▁hace ▁lo ▁malo ▁no ▁ha ▁visto ▁a ▁Dios . </s>
-spa_Latn ▁Ten ía ▁muchas ▁cosas ▁que ▁escribir te , ▁pero ▁no ▁quiero ▁escrib ír te las ▁con ▁pl uma ▁y ▁tinta , </s>
-spa_Latn ▁Y ▁ahora ▁te ▁ru ego , ▁señora , ▁no ▁como ▁escri bi énd ote ▁un ▁nuevo ▁mand amiento , ▁sino ▁el ▁que ▁hemos ▁tenido ▁desde ▁el ▁principio , ▁que ▁nos ▁am emos ▁unos ▁a ▁otros . </s>
-spa_Latn ▁Y ▁este ▁es ▁el ▁amor : ▁que ▁and emos ▁conforme ▁a ▁sus ▁mand amientos . ▁Este ▁es ▁el ▁mand amiento ▁tal ▁como ▁lo ▁hab éis ▁oído ▁desde ▁el ▁principio , ▁para ▁que ▁and éis ▁en ▁él . </s>
+spa_Latn ▁Cual quiera ▁que ▁se ▁re bela , ▁y ▁no ▁perse vera ▁en ▁la ▁doctr ina ▁de ▁Cristo , ▁no ▁tiene ▁á ▁Dios : ▁el ▁que ▁perse vera ▁en ▁la ▁doctr ina ▁de ▁Cristo , ▁el ▁tal ▁tiene ▁al ▁Padre ▁y ▁al ▁Hi jo . </s>
+spa_Latn ▁Porque ▁ac aso ▁por ▁esto ▁se ▁ha ▁apartado ▁de ▁ti ▁por ▁algún ▁tiempo , ▁para ▁que ▁le ▁reci bi eses ▁para ▁siempre ; </s>
+spa_Latn ▁No ▁ya ▁como ▁sier vo , ▁antes ▁más ▁que ▁sier vo , ▁como ▁hermano ▁am ado , ▁mayor mente ▁de ▁mí , ▁pero ▁cu ánto ▁más ▁de ▁ti , ▁en ▁la ▁carne ▁y ▁en ▁el ▁Señor . </s>
+spa_Latn ▁Aunque ▁tengo ▁muchas ▁cosas ▁que ▁escribir os , ▁no ▁he ▁querido ▁comunicar las ▁por ▁medio ▁de ▁papel ▁y ▁tinta ; ▁mas ▁espero ▁ir ▁á ▁vosotros , ▁y ▁hablar ▁boca ▁á ▁boca , ▁para ▁que ▁nuestro ▁go zo ▁sea ▁cump lido . </s>
+spa_Latn ▁Y ▁si ▁en ▁algo ▁te ▁da ñó , ▁ó ▁te ▁debe , ▁pon lo ▁á ▁mi ▁cuenta . </s>
+spa_Latn ▁Los ▁cuales ▁han ▁dado ▁testimoni o ▁de ▁tu ▁amor ▁en ▁presencia ▁de ▁la ▁iglesia : ▁á ▁los ▁cuales ▁si ▁ayud ares ▁como ▁convi ene ▁según ▁Dios , ▁har ás ▁bien . </s>
+spa_Latn ▁Am ado , ▁no ▁sig as ▁lo ▁que ▁es ▁malo , ▁sino ▁lo ▁que ▁es ▁bueno . ▁El ▁que ▁hace ▁bien ▁es ▁de ▁Dios : ▁mas ▁el ▁que ▁hace ▁mal , ▁no ▁ha ▁visto ▁á ▁Dios . </s>
+spa_Latn ▁Todos ▁dan ▁testimoni o ▁de ▁Demet rio , ▁y ▁aun ▁la ▁misma ▁verdad : ▁y ▁también ▁nosotros ▁d amos ▁testimoni o ; ▁y ▁vosotros ▁hab éis ▁conocido ▁que ▁nuestro ▁testimoni o ▁es ▁verdad ero . </s>

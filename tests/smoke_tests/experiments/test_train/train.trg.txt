@@ -1,36 +1,36 @@
-spa_Latn ▁Pablo , ▁pr ision ero ▁de ▁Cristo ▁Jesús , ▁y ▁el ▁hermano ▁Timoteo : ▁A ▁Filem ón ▁nuestro ▁am ado ▁hermano ▁y ▁colabor ador , </s>
-spa_Latn ▁Gra cia ▁a ▁vosotros ▁y ▁paz ▁de ▁parte ▁de ▁Dios ▁nuestro ▁Padre ▁y ▁del ▁Señor ▁Jesucristo . </s>
-spa_Latn ▁Do y ▁gracias ▁a ▁mi ▁Dios ▁siempre , ▁haciendo ▁men ción ▁de ▁ti ▁en ▁mis ▁ora ciones , </s>
-spa_Latn ▁porque ▁o igo ▁de ▁tu ▁amor ▁y ▁de ▁la ▁fe ▁que ▁tienes ▁hacia ▁el ▁Señor ▁Jesús ▁y ▁hacia ▁todos ▁los ▁sant os ; </s>
-spa_Latn ▁y ▁ru ego ▁que ▁la ▁comuni ón ▁de ▁tu ▁fe ▁lle gue ▁a ▁ser ▁eficaz ▁por ▁el ▁conoc imiento ▁de ▁todo ▁lo ▁bueno ▁que ▁hay ▁en ▁vosotros ▁mediante ▁Cristo . </s>
-spa_Latn ▁no ▁obstante , ▁por ▁causa ▁del ▁amor ▁que ▁te ▁tengo , ▁te ▁ru ego , ▁siendo ▁como ▁soy , ▁Pablo , ▁anci ano , ▁y ▁ahora ▁también ▁pr ision ero ▁de ▁Cristo ▁Jesús , </s>
-spa_Latn ▁te ▁ru ego ▁por ▁mi ▁hijo ▁On és imo , ▁a ▁quien ▁he ▁eng end rado ▁en ▁mis ▁prisi ones , </s>
-spa_Latn ▁el ▁cual ▁en ▁otro ▁tiempo ▁te ▁era ▁inú til , ▁pero ▁ahora ▁nos ▁es ▁útil ▁a ▁ti ▁y ▁a ▁mí . </s>
-spa_Latn ▁Y ▁te ▁lo ▁he ▁vuel to ▁a ▁enviar ▁en ▁persona , ▁es ▁decir , ▁como ▁si ▁fuera ▁mi ▁propio ▁corazón , </s>
-spa_Latn ▁pero ▁no ▁qu ise ▁hacer ▁nada ▁sin ▁tu ▁consenti mi ento , ▁para ▁que ▁tu ▁bond ad ▁no ▁fuera ▁como ▁por ▁obliga ción , ▁sino ▁por ▁tu ▁propia ▁volunt ad . </s>
-spa_Latn ▁no ▁ya ▁como ▁escla vo , ▁sino ▁como ▁más ▁que ▁un ▁escla vo , ▁como ▁un ▁hermano ▁am ado , ▁especialmente ▁para ▁mí , ▁pero ▁cu ánto ▁más ▁para ▁ti , ▁tanto ▁en ▁la ▁carne ▁como ▁en ▁el ▁Señor . </s>
-spa_Latn ▁Si ▁me ▁tienes ▁pues ▁por ▁compañ ero , ▁ac é pt alo ▁como ▁me ▁aceptar ías ▁a ▁mí . </s>
-spa_Latn ▁Yo , ▁Pablo , ▁escri bo ▁esto ▁con ▁mi ▁propia ▁mano ; ▁yo ▁lo ▁pagar é ▁( por ▁no ▁decirte ▁que ▁aun ▁tú ▁mismo ▁te ▁me ▁debes ▁a ▁mí ). </s>
-spa_Latn ▁Sí , ▁hermano , ▁perm ít eme ▁disfr utar ▁este ▁beneficio ▁de ▁ti ▁en ▁el ▁Señor ; ▁rec rea ▁mi ▁corazón ▁en ▁Cristo . </s>
-spa_Latn ▁Y ▁al ▁mismo ▁tiempo , ▁prep ár ame ▁también ▁al oj amiento , ▁pues ▁espero ▁que ▁por ▁vu estras ▁ora ciones ▁os ▁ser é ▁conced ido . </s>
-spa_Latn ▁Te ▁salu da ▁Epa fras , ▁mi ▁compañ ero ▁de ▁prisión ▁en ▁Cristo ▁Jesús ; </s>
-spa_Latn ▁también ▁Marcos , ▁Ar istar co , ▁Dem as ▁y ▁Lucas , ▁mis ▁colabor adores . </s>
-spa_Latn ▁El ▁anci ano ▁a ▁la ▁señora ▁esc og ida ▁y ▁a ▁sus ▁hijos , ▁a ▁quienes ▁amo ▁en ▁verdad , ▁y ▁no ▁solo ▁yo , ▁sino ▁también ▁todos ▁los ▁que ▁conoc en ▁la ▁verdad , </s>
-spa_Latn ▁a ▁causa ▁de ▁la ▁verdad ▁que ▁permane ce ▁en ▁nosotros ▁y ▁que ▁estará ▁con ▁nosotros ▁para ▁siempre : </s>
-spa_Latn ▁Gra cia , ▁miseric ordia ▁y ▁paz ▁serán ▁con ▁nosotros , ▁de ▁Dios ▁Padre ▁y ▁de ▁Jesucristo , ▁Hi jo ▁del ▁Padre , ▁en ▁verdad ▁y ▁amor . </s>
-spa_Latn ▁Mu cho ▁me ▁alegr é ▁al ▁encontrar ▁algunos ▁de ▁tus ▁hijos ▁andando ▁en ▁la ▁verdad , ▁tal ▁como ▁hemos ▁recib ido ▁mand amiento ▁del ▁Padre . </s>
-spa_Latn ▁Pues ▁muchos ▁enga ñ adores ▁han ▁sali do ▁al ▁mundo ▁que ▁no ▁confi esan ▁que ▁Jesucristo ▁ha ▁venido ▁en ▁carne . ▁Ese ▁es ▁el ▁enga ñ ador ▁y ▁el ▁antic risto . </s>
-spa_Latn ▁Ten ed ▁cuidado ▁para ▁que ▁no ▁perd áis ▁lo ▁que ▁hemos ▁log rado , ▁sino ▁que ▁reci bá is ▁abund ante ▁recompensa . </s>
-spa_Latn ▁Todo ▁el ▁que ▁se ▁des vía ▁y ▁no ▁permane ce ▁en ▁la ▁enseñ anza ▁de ▁Cristo , ▁no ▁tiene ▁a ▁Dios ; ▁el ▁que ▁permane ce ▁en ▁la ▁enseñ anza ▁tiene ▁tanto ▁al ▁Padre ▁como ▁al ▁Hi jo . </s>
-spa_Latn ▁Si ▁algun o ▁viene ▁a ▁vosotros ▁y ▁no ▁tra e ▁esta ▁enseñ anza , ▁no ▁lo ▁reci bá is ▁en ▁casa , ▁ni ▁lo ▁salud éis , </s>
-spa_Latn ▁pues ▁el ▁que ▁lo ▁salu da ▁participa ▁en ▁sus ▁malas ▁obras . </s>
-spa_Latn ▁Aunque ▁tengo ▁muchas ▁cosas ▁que ▁escribir os , ▁no ▁quiero ▁hacerlo ▁con ▁papel ▁y ▁tinta , ▁sino ▁que ▁espero ▁ir ▁a ▁vosotros ▁y ▁hablar ▁cara ▁a ▁cara , ▁para ▁que ▁vu estro ▁go zo ▁sea ▁completo . </s>
-spa_Latn ▁Te ▁sal udan ▁los ▁hijos ▁de ▁tu ▁hermana ▁esc og ida . </s>
-spa_Latn ▁El ▁anci ano ▁al ▁am ado ▁G ayo , ▁a ▁quien ▁yo ▁amo ▁en ▁verdad . </s>
-spa_Latn ▁Am ado , ▁ru ego ▁que ▁seas ▁prosper ado ▁en ▁todo ▁así ▁como ▁pros pera ▁tu ▁alma , ▁y ▁que ▁teng as ▁buena ▁salud . </s>
-spa_Latn ▁Pues ▁me ▁alegr é ▁mucho ▁cuando ▁algunos ▁hermanos ▁vini eron ▁y ▁di eron ▁testimoni o ▁de ▁tu ▁verdad , ▁esto ▁es , ▁de ▁cómo ▁and as ▁en ▁la ▁verdad . </s>
-spa_Latn ▁No ▁tengo ▁mayor ▁go zo ▁que ▁este : ▁oír ▁que ▁mis ▁hijos ▁andan ▁en ▁la ▁verdad . </s>
-spa_Latn ▁Am ado , ▁estás ▁obr ando ▁fiel mente ▁en ▁lo ▁que ▁haces ▁por ▁los ▁hermanos , ▁y ▁sobre ▁todo ▁cuando ▁se ▁trata ▁de ▁extra ños ; </s>
-spa_Latn ▁Pues ▁ellos ▁sali eron ▁por ▁amor ▁al ▁N ombre , ▁no ▁acept ando ▁nada ▁de ▁los ▁genti les . </s>
-spa_Latn ▁Demet rio ▁tiene ▁buen ▁testimoni o ▁de ▁parte ▁de ▁todos ▁y ▁de ▁parte ▁de ▁la ▁verdad ▁misma ; ▁también ▁nosotros ▁d amos ▁testimoni o ▁y ▁tú ▁sabes ▁que ▁nuestro ▁testimoni o ▁es ▁verdad ero . </s>
-spa_Latn ▁pues ▁espero ▁verte ▁en ▁breve ▁y ▁hablar emos ▁cara ▁a ▁cara . </s>
+spa_Latn ▁P AB LO , ▁pr ision ero ▁de ▁Jesucristo , ▁y ▁el ▁hermano ▁Timoteo , ▁á ▁Filem ón ▁am ado , ▁y ▁co ad jut or ▁nuestro ; </s>
+spa_Latn ▁Y ▁á ▁la ▁am ada ▁App hia , ▁y ▁á ▁Arch î po , ▁compañ ero ▁de ▁nuestra ▁mili cia , ▁y ▁á ▁la ▁iglesia ▁que ▁está ▁en ▁tu ▁casa : </s>
+spa_Latn ▁Gra cia ▁á ▁vosotros ▁y ▁paz ▁de ▁Dios ▁nuestro ▁Padre , ▁y ▁del ▁Señor ▁Jesucristo . </s>
+spa_Latn ▁Do y ▁gracias ▁á ▁mi ▁Dios , ▁haciendo ▁siempre ▁memoria ▁de ▁ti ▁en ▁mis ▁ora ciones . </s>
+spa_Latn ▁O yendo ▁tu ▁car idad , ▁y ▁la ▁fe ▁que ▁tienes ▁en ▁el ▁Señor ▁Jesús , ▁y ▁para ▁con ▁todos ▁los ▁sant os ; </s>
+spa_Latn ▁Para ▁que ▁la ▁comunicación ▁de ▁tu ▁fe ▁sea ▁eficaz , ▁en ▁el ▁conoc imiento ▁de ▁todo ▁el ▁bien ▁que ▁está ▁en ▁vosotros , ▁por ▁Cristo ▁Jesús . </s>
+spa_Latn ▁Porque ▁tenemos ▁gran ▁go zo ▁y ▁conso lación ▁de ▁tu ▁car idad , ▁de ▁que ▁por ▁ti , ▁oh ▁hermano , ▁han ▁sido ▁recre adas ▁las ▁entra ñas ▁de ▁los ▁sant os . </s>
+spa_Latn ▁Por ▁lo ▁cual , ▁aunque ▁tengo ▁mucha ▁resolución ▁en ▁Cristo ▁para ▁mand arte ▁lo ▁que ▁convi ene , </s>
+spa_Latn ▁Ru é go ▁te ▁más ▁bien ▁por ▁amor , ▁siendo ▁tal ▁cual ▁soy , ▁Pablo ▁viejo , ▁y ▁aun ▁ahora ▁pr ision ero ▁de ▁Jesucristo : </s>
+spa_Latn ▁Ru é go te ▁por ▁mi ▁hijo ▁On és imo , ▁que ▁he ▁eng end rado ▁en ▁mis ▁prisi ones , </s>
+spa_Latn ▁El ▁cual ▁te ▁vuel vo ▁á ▁enviar ; ▁tu ▁pues , ▁rec í bele ▁como ▁á ▁mis ▁entra ñas . </s>
+spa_Latn ▁Así ▁que , ▁si ▁me ▁tienes ▁por ▁compañ ero , ▁rec í bele ▁como ▁á ▁mi . </s>
+spa_Latn ▁Yo ▁Pablo ▁lo ▁escrib í ▁de ▁mi ▁mano , ▁yo ▁lo ▁pagar é : ▁por ▁no ▁decirte ▁que ▁aun ▁á ▁ti ▁mismo ▁te ▁me ▁debes ▁demás . </s>
+spa_Latn ▁Sí , ▁hermano , ▁góc eme ▁yo ▁de ▁ti ▁en ▁el ▁Señor ; ▁rec rea ▁mis ▁entra ñas ▁en ▁el ▁Señor . </s>
+spa_Latn ▁Y ▁as imismo ▁prep ár ame ▁también ▁al oj amiento ; ▁porque ▁espero ▁que ▁por ▁vu estras ▁ora ciones ▁os ▁tengo ▁de ▁ser ▁conced ido . </s>
+spa_Latn ▁Te ▁sal udan ▁Epa fras , ▁mi ▁compañ ero ▁en ▁la ▁prisión ▁por ▁Cristo ▁Jesús , </s>
+spa_Latn ▁Marcos , ▁Ar istar co , ▁Dem as ▁y ▁Lucas , ▁mis ▁cooper adores . </s>
+spa_Latn ▁La ▁gra cia ▁de ▁nuestro ▁Señor ▁Jesucristo ▁sea ▁con ▁vu estro ▁espíritu . ▁Am én . ▁A ▁Filem ón ▁fu é ▁envi ada ▁de ▁Roma ▁por ▁On és imo , ▁sier vo . </s>
+spa_Latn ▁Sea ▁con ▁vosotros ▁gra cia , ▁miseric ordia , ▁y ▁paz ▁de ▁Dios ▁Padre , ▁y ▁del ▁Señor ▁Jesucristo , ▁Hi jo ▁del ▁Padre , ▁en ▁verdad ▁y ▁en ▁amor . </s>
+spa_Latn ▁Mu cho ▁me ▁he ▁go zado , ▁porque ▁he ▁hal lado ▁de ▁tus ▁hijos , ▁que ▁andan ▁en ▁verdad , ▁como ▁nosotros ▁hemos ▁recib ido ▁el ▁mand amiento ▁del ▁Padre . </s>
+spa_Latn ▁Y ▁ahora ▁te ▁ru ego , ▁señora , ▁no ▁como ▁escri bi énd ote ▁un ▁nuevo ▁mand amiento , ▁sino ▁aquel ▁que ▁nosotros ▁hemos ▁tenido ▁desde ▁el ▁principio , ▁que ▁nos ▁am emos ▁unos ▁á ▁otros . </s>
+spa_Latn ▁Y ▁este ▁es ▁amor , ▁que ▁and emos ▁según ▁sus ▁mand amientos . ▁Este ▁es ▁el ▁mand amiento : ▁Que ▁and éis ▁en ▁él , ▁como ▁vosotros ▁hab éis ▁oído ▁desde ▁el ▁principio . </s>
+spa_Latn ▁Mir ad ▁por ▁vosotros ▁mismos , ▁porque ▁no ▁perd amos ▁las ▁cosas ▁que ▁hemos ▁obr ado , ▁sino ▁que ▁recib amos ▁ga lard ón ▁cump lido . </s>
+spa_Latn ▁Si ▁algun o ▁viene ▁á ▁vosotros , ▁y ▁no ▁tra e ▁esta ▁doctr ina , ▁no ▁lo ▁reci bá is ▁en ▁casa , ▁ni ▁le ▁dig áis : ▁¡ bien ven ido ! </s>
+spa_Latn ▁Porque ▁el ▁que ▁le ▁dice ▁bien ven ido , ▁comunica ▁con ▁sus ▁malas ▁obras . </s>
+spa_Latn ▁Los ▁hijos ▁de ▁tu ▁hermana ▁eleg ida ▁te ▁sal udan . ▁Am én . </s>
+spa_Latn ▁EL ▁anci ano ▁al ▁muy ▁am ado ▁Gai o , ▁al ▁cual ▁yo ▁amo ▁en ▁verdad . </s>
+spa_Latn ▁Ci ertamente ▁me ▁go cé ▁mucho ▁cuando ▁vini eron ▁los ▁hermanos ▁y ▁di eron ▁testimoni o ▁de ▁tu ▁verdad , ▁así ▁como ▁tú ▁and as ▁en ▁la ▁verdad . </s>
+spa_Latn ▁No ▁tengo ▁yo ▁mayor ▁go zo ▁que ▁éste , ▁el ▁oir ▁que ▁mis ▁hijos ▁andan ▁en ▁la ▁verdad . </s>
+spa_Latn ▁Am ado , ▁fiel mente ▁haces ▁todo ▁lo ▁que ▁haces ▁para ▁con ▁los ▁hermanos , ▁y ▁con ▁los ▁extr an jeros , </s>
+spa_Latn ▁Porque ▁ellos ▁parti eron ▁por ▁amor ▁de ▁su ▁nombre , ▁no ▁tom ando ▁nada ▁de ▁los ▁Genti les . </s>
+spa_Latn ▁Nosotros , ▁pues , ▁debemos ▁recibir ▁á ▁los ▁tales , ▁para ▁que ▁se amos ▁cooper adores ▁á ▁la ▁verdad . </s>
+spa_Latn ▁Yo ▁he ▁escrito ▁á ▁la ▁iglesia : ▁mas ▁Di ó tre fes , ▁que ▁ama ▁tener ▁el ▁prim ado ▁entre ▁ellos , ▁no ▁nos ▁recibe . </s>
+spa_Latn ▁Por ▁esta ▁causa , ▁si ▁yo ▁vini ere , ▁record aré ▁las ▁obras ▁que ▁hace ▁parlando ▁con ▁palabras ▁mali cios as ▁contra ▁nosotros ; ▁y ▁no ▁contento ▁con ▁estas ▁cosas , ▁no ▁recibe ▁á ▁los ▁hermanos , ▁y ▁pro hibe ▁á ▁los ▁que ▁los ▁quieren ▁recibir , ▁y ▁los ▁e cha ▁de ▁la ▁iglesia . </s>
+spa_Latn ▁Yo ▁tenía ▁muchas ▁cosas ▁que ▁escribir te ; ▁em pero ▁no ▁quiero ▁escribir te ▁por ▁tinta ▁y ▁pl uma : </s>
+spa_Latn ▁Porque ▁espero ▁verte ▁en ▁breve , ▁y ▁hablar emos ▁boca ▁á ▁boca . </s>

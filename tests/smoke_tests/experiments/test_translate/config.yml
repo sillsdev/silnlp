@@ -1,4 +1,4 @@
-# The translate step is run against the source project in the bucket, the input file in this
+# The translate step is run against the source project in smoke_tests/data, the input file in this
 # experiment directory and the checkpoint directory that is stored in it, instead of running the
 # preprocess and train steps first. run/checkpoint-2 is empty, because the test only needs the
 # translate step to resolve it - the mock model that does the inferencing never reads the
@@ -6,7 +6,7 @@
 data:
   corpus_pairs:
   - src: en-BSB
-    trg: es-LBLA
+    trg: es-RV09
   lang_codes:
     en: eng_Latn
     es: spa_Latn

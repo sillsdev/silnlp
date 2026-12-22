@@ -103,7 +103,7 @@ def create_experiment_with_mock_pretrained_model(environment: SilNlpEnv) -> tupl
 def check_training_step(model_stats: ModelTrainingStats):
     assert model_stats.num_forward_calls == 64
     assert model_stats.observed_training_batch_sizes == [8] * 64
-    assert model_stats.total_number_of_training_data_elements == 29192
+    assert model_stats.total_number_of_training_data_elements == 28904
 
 
 def check_test_step(environment: SilNlpEnv):
