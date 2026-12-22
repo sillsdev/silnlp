@@ -42,6 +42,7 @@ from ..common.translation_data_structures import DraftGroup, SentenceTranslation
 from ..common.translator import generate_confidence_files
 from ..common.utils import merge_dict
 from .config import CheckpointType, DryRunModel, Language, NMTModel
+from .chat_token_counter import LiteLLMTokenCounter
 from .example_retrieval import (
     CorpusPair,
     CorpusPairProvider,
@@ -62,6 +63,7 @@ from .llm_config import (
     PromptTemplate,
     PromptTemplateCollection,
 )
+from .hosted_model_profile import HostedModelProfile, HostedModelProfileCatalog
 from .llm_usage import RequestUsage, RunUsage
 from .openrouter_models import OpenRouterListing, OpenRouterListings, OpenRouterModelList
 from .prompt_caching import PromptCachingPolicy
@@ -329,27 +331,24 @@ class LiteLLMCompletionClient(CompletionClient):
         settings: CompletionSettings,
         litellm_options: Optional[dict] = None,
         litellm: Any = None,
+        token_counter: Optional[TokenCounter] = None,
     ) -> None:
         """`litellm` is the test injection seam; production leaves it to be imported."""
         self._model = model
         self._settings = settings
         self._litellm_options: Dict[str, Any] = dict(litellm_options or {})
         self._litellm = litellm if litellm is not None else LiteLLMLoader().load()
+        self._token_counter = token_counter if token_counter is not None else LiteLLMTokenCounter(model, self._litellm)
         self._caching_policy = PromptCachingPolicy.for_model(model)
 
     def count_tokens(self, text: str) -> Optional[int]:
-        try:
-            return int(self._litellm.token_counter(model=self._model, text=text))
-        except Exception:
-            LOGGER.warning("Could not count tokens for '%s'.", self._model, exc_info=True)
-            return None
+        return self._token_counter.count_tokens(text)
 
     def count_message_tokens(self, messages: List[Dict[str, str]]) -> Optional[int]:
-        try:
-            return int(self._litellm.token_counter(model=self._model, messages=messages))
-        except Exception:
-            LOGGER.warning("Could not count tokens for '%s'.", self._model, exc_info=True)
-            return None
+        return self._token_counter.count_message_tokens(messages)
+
+    def count_reply_tokens(self, text_tokens: int) -> int:
+        return self._token_counter.count_reply_tokens(text_tokens)
 
     def complete(self, messages: List[Dict[str, str]], logprobs: bool = False) -> Completion:
         # Configured options win, so that a run can still choose its own routing.
@@ -518,6 +517,9 @@ class RetryingCompletionClient(CompletionClient):
 
     def count_message_tokens(self, messages: List[Dict[str, str]]) -> Optional[int]:
         return self._client.count_message_tokens(messages)
+
+    def count_reply_tokens(self, text_tokens: int) -> int:
+        return self._client.count_reply_tokens(text_tokens)
 
 
 class SavedReplies:
@@ -693,41 +695,64 @@ class CompletionClientFactory(ABC):
 
 
 class LiteLLMCompletionClientFactory(CompletionClientFactory):
-    def __init__(self, openrouter_models: Optional[OpenRouterModelList] = None, litellm: Any = None) -> None:
+    def __init__(
+        self,
+        openrouter_models: Optional[OpenRouterModelList] = None,
+        litellm: Any = None,
+        profile_catalog: Optional[HostedModelProfileCatalog] = None,
+    ) -> None:
         """Nothing is fetched from `openrouter_models` unless a run's requests have to be estimated."""
         self._openrouter_models = openrouter_models if openrouter_models is not None else OpenRouterModelList()
         self._litellm = litellm
+        self._profile_catalog = profile_catalog
 
     def create(self, config: "RemoteLLMConfig") -> CompletionClient:
         settings = config.create_completion_settings()
         options = config.get_litellm_options()
+        litellm = self._load_litellm()
+        token_counter = self._find_profile(config.model, litellm).create_token_counter()
         if LiteLLMModelName(config.model).is_on_openrouter():
-            client: LiteLLMCompletionClient = OpenRouterCompletionClient(config.model, settings, options, self._litellm)
+            client: LiteLLMCompletionClient = OpenRouterCompletionClient(
+                config.model, settings, options, litellm, token_counter
+            )
         else:
-            client = LiteLLMCompletionClient(config.model, settings, options, self._litellm)
+            client = LiteLLMCompletionClient(config.model, settings, options, litellm, token_counter)
         return RetryingCompletionClient(client, RetryPolicy(settings.num_retries))
 
     def create_cost_estimator(self, config: "RemoteLLMConfig") -> RequestCostEstimator:
         name = LiteLLMModelName(config.model)
         # Checked first, since even looking the model up could sign in to an account.
         name.ensure_lookups_need_no_sign_in()
-        litellm = self._litellm if self._litellm is not None else LiteLLMLoader().load()
+        litellm = self._load_litellm()
         max_new_tokens = config.create_completion_settings().max_new_tokens
         reasoning_estimator = LiteLLMReasoningEstimator(
             config.model, config.get_litellm_options(), max_new_tokens, litellm
         )
         caching_policy = PromptCachingPolicy.for_model(config.model)
+        billing_scheme = self._find_profile(config.model, litellm).create_billing_scheme()
         if not name.is_on_openrouter():
             return RequestCostEstimator(
-                LiteLLMPriceList(config.model, litellm), reasoning_estimator.estimate(), caching_policy
+                LiteLLMPriceList(config.model, litellm), reasoning_estimator.estimate(), caching_policy, billing_scheme
             )
         # LiteLLM has neither OpenRouter's prices nor which of its models reason, but OpenRouter's own listing does.
         listing = name.find_in(OpenRouterListings(self._openrouter_models))
         if listing is None:
-            return RequestCostEstimator(UnknownPrices(), reasoning_estimator.estimate(), caching_policy)
+            return RequestCostEstimator(UnknownPrices(), reasoning_estimator.estimate(), caching_policy, billing_scheme)
         return RequestCostEstimator(
-            listing.prices(), reasoning_estimator.estimate(listed_as_reasoning=listing.can_reason()), caching_policy
+            listing.prices(),
+            reasoning_estimator.estimate(listed_as_reasoning=listing.can_reason()),
+            caching_policy,
+            billing_scheme,
         )
+
+    def _load_litellm(self) -> Any:
+        return self._litellm if self._litellm is not None else LiteLLMLoader().load()
+
+    def _find_profile(self, model: str, litellm: Any) -> HostedModelProfile:
+        # Kept, so that every client this factory creates shares the tokenizers it loads.
+        if self._profile_catalog is None:
+            self._profile_catalog = HostedModelProfileCatalog.create_standard(litellm)
+        return self._profile_catalog.find(model)
 
 
 class BatchPromptBuilder(PromptBuilder[PromptMessages]):

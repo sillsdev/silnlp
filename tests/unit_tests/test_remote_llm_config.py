@@ -17,7 +17,9 @@ from silnlp.common.environment import SilNlpEnv
 from silnlp.nmt.config import Language
 from silnlp.nmt.config_utils import is_local_llm_config, is_remote_llm_config, load_config
 from silnlp.nmt.example_retrieval import Example, LengthRatio, TargetLanguageProfile
+from silnlp.nmt.hosted_model_profile import HostedModelProfileCatalog
 from silnlp.nmt.llm_usage import RequestUsage, RunUsage
+from silnlp.nmt.model_tokenizer import ModelTokenizer
 from silnlp.nmt.openrouter_models import OpenRouterModelList
 from silnlp.nmt.prompt_caching import (
     AnthropicPromptCachingPolicy,
@@ -58,6 +60,7 @@ from silnlp.nmt.remote_llm_config import (
     TokenLogprob,
     TranslationLabelRemover,
 )
+from silnlp.nmt.token_counter import TokenCounter
 from silnlp.nmt.translate import DryRunTranslator, TranslationTask
 
 from silnlp.nmt.usage_estimate import LiteLLMPriceList, PriceList, RequestCostEstimator, RequestEstimate, UsageEstimator
@@ -1621,6 +1624,27 @@ def test_the_retrying_client_counts_a_chat_with_the_wrapped_client():
     assert client.count_message_tokens([{"role": "user", "content": "two words"}]) == 4
 
 
+class ReplyFramingCounter(TokenCounter):
+    """Counts a word as a token, and bills a reply for four tokens around its words."""
+
+    def count_tokens(self, text: str) -> Optional[int]:
+        return len(text.split())
+
+    def count_reply_tokens(self, text_tokens: int) -> int:
+        return text_tokens + 4
+
+
+def test_the_retrying_client_frames_a_reply_as_the_wrapped_client_does():
+    inner = LiteLLMCompletionClient(
+        "gpt-6.1-sol",
+        CompletionSettings(0.0, 16, 0, 10),
+        litellm=FakeLiteLLMPrices(),
+        token_counter=ReplyFramingCounter(),
+    )
+
+    assert RetryingCompletionClient(inner, RetryPolicy(0)).count_reply_tokens(100) == 104
+
+
 class FakeLiteLLM:
     """LiteLLM's module interface, narrowed to what LiteLLMCompletionClient calls."""
 
@@ -1761,6 +1785,36 @@ def test_the_client_factory_sends_a_request_to_another_provider_without_a_sessio
     factory.create(make_config(tmp_path, model="anthropic/claude-sonnet-4-5")).complete(_prompt())
 
     assert "session_id" not in fake.calls[0]
+
+
+class WordTokenizer(ModelTokenizer):
+    def _load(self) -> object:
+        return None
+
+    def _count_with(self, tokenizer: object, text: str) -> int:
+        return len(text.split())
+
+
+def test_the_client_factory_counts_tokens_as_the_models_family_is_billed(tmp_path: Path):
+    fake = _hola()
+    catalog = HostedModelProfileCatalog(fake, WordTokenizer(), WordTokenizer())
+    factory = LiteLLMCompletionClientFactory(CountingModelList(), fake, catalog)
+
+    client = factory.create(make_config(tmp_path, model="openrouter/openai/gpt-6.1-sol"))
+
+    # Two words, framed in OpenAI's harmony format.
+    assert client.count_message_tokens(_prompt()) == 2 + 4 * 2 + 2
+    assert client.count_reply_tokens(100) == 104
+
+
+def test_the_client_factory_counts_a_model_no_family_claims_with_litellm(tmp_path: Path):
+    fake = FakeLiteLLMPrices(prompt_tokens=1000)
+    catalog = HostedModelProfileCatalog(fake, WordTokenizer(), WordTokenizer())
+    factory = LiteLLMCompletionClientFactory(CountingModelList(), fake, catalog)
+
+    client = factory.create(make_config(tmp_path, model="anthropic/claude-sonnet-4-5"))
+
+    assert client.count_message_tokens(_prompt()) == 1000
 
 
 def test_a_request_to_a_provider_other_than_openrouter_has_no_session():
@@ -2204,12 +2258,51 @@ def test_an_estimate_is_unpriced_for_a_model_litellm_has_no_price_for(tmp_path: 
     assert estimate.usage.describe().endswith("; cost unavailable (no pricing for this model)")
 
 
+def test_the_client_factory_estimates_a_pro_models_requests_as_drafts_and_a_judge(tmp_path: Path):
+    estimate = _estimate(_cost_estimator(tmp_path, model="openai/gpt-6.2-sol-pro"))
+
+    assert estimate.usage.describe().startswith("1 requests, 4,805 prompt + 215 completion tokens")
+
+
+@pytest.mark.slow
+def test_the_client_factory_counts_gpt_6_chats_as_openrouter_billed_them(tmp_path: Path):
+    # Prompt tokens OpenRouter billed GPT-6.2 Sol on 2026-12-14.
+    system = {"role": "system", "content": "You are a careful Bible translator."}
+    user = {"role": "user", "content": "Reply with OK."}
+    reply = {"role": "assistant", "content": "OK"}
+    correction = [system, user, reply, {"role": "user", "content": "Reply with OK again."}]
+    chats = [[user], [system, user], correction]
+    factory = LiteLLMCompletionClientFactory(CountingModelList(), LiteLLMLoader().load())
+
+    client = factory.create(make_config(tmp_path, model="openrouter/openai/gpt-6.2-sol"))
+
+    assert [client.count_message_tokens(chat) for chat in chats] == [10, 21, 37]
+
+
 def test_a_litellm_client_counts_the_tokens_of_the_whole_chat():
     fake = _priced_litellm()
     client = LiteLLMCompletionClient("gpt-4o", CompletionSettings(0.0, 16, 0, 10), litellm=fake)
 
     assert client.count_message_tokens(_prompt()) == 1000
     assert fake.counted == [_prompt()]
+
+
+def test_a_litellm_client_that_cannot_count_a_text_warns_and_counts_nothing(caplog):
+    client = LiteLLMCompletionClient("gpt-4o", CompletionSettings(0.0, 16, 0, 10), litellm=UncountingLiteLLM())
+
+    with caplog.at_level("WARNING"):
+        assert client.count_tokens("hello") is None
+
+    assert "Could not count tokens for 'gpt-4o'" in caplog.text
+
+
+def test_a_litellm_client_that_cannot_count_a_chat_warns_and_counts_nothing(caplog):
+    client = LiteLLMCompletionClient("gpt-4o", CompletionSettings(0.0, 16, 0, 10), litellm=UncountingLiteLLM())
+
+    with caplog.at_level("WARNING"):
+        assert client.count_message_tokens(_prompt()) is None
+
+    assert "Could not count tokens for 'gpt-4o'" in caplog.text
 
 
 def test_looking_up_a_chatgpt_subscription_model_would_sign_in():
@@ -2459,7 +2552,7 @@ def test_there_is_no_reasoning_to_leave_out_for_a_model_that_neither_supports_no
 class UncountingLiteLLM:
     """LiteLLM failing to count a model's tokens."""
 
-    def token_counter(self, model: str, messages: List[Dict[str, str]]) -> int:
+    def token_counter(self, model: str, **request) -> int:
         raise ValueError("no tokenizer")
 
 

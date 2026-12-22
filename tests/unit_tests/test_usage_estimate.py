@@ -3,6 +3,7 @@ from typing import Dict, List, Optional, Tuple
 
 import pytest
 
+from silnlp.nmt.billing_scheme import BillingScheme, DraftAndJudgeBillingScheme
 from silnlp.nmt.example_retrieval import Example, LengthRatio
 from silnlp.nmt.llm_usage import RequestUsage
 from silnlp.nmt.prompt_caching import PrefixPromptCachingPolicy, PromptTokenCount, SharedSystemMessageCacheStatus
@@ -43,9 +44,21 @@ class OneCentPerToken(PriceList):
         return RequestUsage.of_priced_request(prompt_token_count.total, completion_tokens, cost)
 
 
-def _cost_estimator(reasoning: Optional[ReasoningEstimate] = None) -> RequestCostEstimator:
+class FramingWordCounter(WordCounter):
+    """Counts a word as a token, and bills a reply for four tokens around its words."""
+
+    def count_reply_tokens(self, text_tokens: int) -> int:
+        return text_tokens + 4
+
+
+def _cost_estimator(
+    reasoning: Optional[ReasoningEstimate] = None, billing_scheme: Optional[BillingScheme] = None
+) -> RequestCostEstimator:
     return RequestCostEstimator(
-        OneCentPerToken(), reasoning if reasoning is not None else NoReasoning(), PrefixPromptCachingPolicy()
+        OneCentPerToken(),
+        reasoning if reasoning is not None else NoReasoning(),
+        PrefixPromptCachingPolicy(),
+        billing_scheme,
     )
 
 
@@ -89,6 +102,22 @@ def test_an_estimate_bills_reasoning_as_part_of_the_completion():
 
     assert estimate.reasoning_tokens == 20
     assert estimate.usage.describe() == "1 requests, 100 prompt + 30 completion tokens, $1.3000"
+
+
+def test_an_estimate_bills_the_tokens_its_billing_scheme_counts():
+    estimate = _cost_estimator(billing_scheme=DraftAndJudgeBillingScheme("a-pro-model", 50)).estimate(
+        100, 10, _not_cached()
+    )
+
+    assert estimate.usage.describe() == "1 requests, 370 prompt + 35 completion tokens, $4.0500"
+
+
+def test_an_estimate_reports_the_reasoning_its_billing_scheme_counts():
+    cost_estimator = _cost_estimator(
+        MeasuredReasoning("a-pro-model", 4096, 2.0, "a test"), DraftAndJudgeBillingScheme("a-pro-model", 50)
+    )
+
+    assert cost_estimator.estimate(100, 10, _not_cached()).reasoning_tokens == 40
 
 
 def test_an_estimate_prices_what_the_prompt_would_cost_if_the_provider_cached_its_system_message():
@@ -291,6 +320,15 @@ def test_a_reply_is_estimated_at_the_training_corpus_length_ratio():
         .describe()
         .startswith("1 requests, 3 prompt + 4 completion tokens")
     )
+
+
+def test_a_reply_is_estimated_with_the_tokens_its_format_wraps_it_in():
+    counter = FramingWordCounter()
+    estimator = UsageEstimator(counter, LengthRatio([], counter), _cost_estimator(), concurrency=1)
+
+    usage = estimator.estimate(_chat("translate this"), ["two words"])
+
+    assert usage.describe().startswith("1 requests, 3 prompt + 6 completion tokens")
 
 
 def test_a_batched_reply_also_numbers_its_lines():
