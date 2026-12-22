@@ -1,6 +1,7 @@
 import json
 import math
 import re
+import threading
 import time
 from dataclasses import replace
 from email.utils import formatdate
@@ -14,6 +15,7 @@ import yaml
 import silnlp.nmt.test as test_step
 from silnlp.common.draft_options import DraftOptions, DraftVariant
 from silnlp.common.environment import SilNlpEnv
+from silnlp.common.llm_request_log import LLMRequestDescription, LLMRequestLog
 from silnlp.nmt.config import Language
 from silnlp.nmt.config_utils import is_local_llm_config, is_remote_llm_config, load_config
 from silnlp.nmt.example_retrieval import Example, LengthRatio, TargetLanguageProfile
@@ -48,20 +50,23 @@ from silnlp.nmt.remote_llm_config import (
     LiteLLMLoader,
     LiteLLMModelName,
     LiteLLMResponse,
+    NonEmptyReplyCheck,
     OpenRouterCompletionClient,
     ReadOnlySavedReplies,
+    RecordingCompletionClient,
     RemoteLLMConfig,
     RemoteLLMModel,
     ReplyReusingClient,
     RetryingCompletionClient,
     RetryPolicy,
     SavedReplies,
+    SingleReplyCheck,
     SingleReplyReader,
     TokenLogprob,
     TranslationLabelRemover,
 )
 from silnlp.nmt.token_counter import TokenCounter
-from silnlp.nmt.translate import DryRunTranslator, TranslationTask
+from silnlp.nmt.translate import DryRunTranslator, NMTTranslator, TranslationTask
 
 from silnlp.nmt.usage_estimate import LiteLLMPriceList, PriceList, RequestCostEstimator, RequestEstimate, UsageEstimator
 from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
@@ -649,6 +654,16 @@ def test_a_single_draft_is_produced_when_multiple_translations_are_not_requested
 
     assert groups[0].num_drafts == 1
     assert len(client.calls) == 1
+
+
+def test_drafts_that_are_likely_to_be_identical_are_warned_about(tmp_path: Path, caplog):
+    infer = {"num_drafts": 2, "temperature": 0, "concurrency": 1}
+    model, _ = make_model(tmp_path, lambda messages: "hola", infer=infer)
+
+    with caplog.at_level("WARNING"):
+        list(model.translate(["one"], "en", "es", produce_multiple_translations=True))
+
+    assert "the drafts are likely to be identical" in caplog.text
 
 
 def test_concurrent_requests_keep_the_translations_in_order(tmp_path: Path):
@@ -1992,12 +2007,13 @@ def test_a_saved_reply_the_caller_cannot_use_is_asked_for_again(tmp_path: Path):
     path = tmp_path / "replies.jsonl"
     first = ReplyReusingClient(SavedReplies(path), "settings")
     with first.session():
-        first.complete(ScriptedClient(lambda messages: "Spanish:"), [], False, lambda reply: True)
+        first.complete(ScriptedClient(lambda messages: "Spanish:"), [], False, NonEmptyReplyCheck())
 
     resumed = ReplyReusingClient(SavedReplies(path), "settings")
     client = ScriptedClient(lambda messages: "hola")
     with resumed.session():
-        assert resumed.complete(client, [], False, lambda reply: reply.text != "Spanish:").text == "hola"
+        reply_check = SingleReplyCheck(SingleReplyReader(TranslationLabelRemover("Spanish"), TargetLanguageProfile([])))
+        assert resumed.complete(client, [], False, reply_check).text == "hola"
     assert len(client.calls) == 1
 
 
@@ -3572,3 +3588,240 @@ def test_a_dry_run_translation_does_not_estimate_quality(tmp_path: Path):
     )
 
     assert not (exp_dir / "infer").exists()
+
+
+# --- saving prompts ---------------------------------------------------------------------------
+
+
+def translate_saving_prompts(tmp_path: Path, responder, sources: List[str], **overrides) -> ScriptedClient:
+    write_training_corpus(tmp_path)
+    client = ScriptedClient(responder)
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        model = RemoteLLMModel(make_config(tmp_path, **overrides), ScriptedClientFactory(client), request_log)
+        list(model.translate(sources, "en", "es"))
+    return client
+
+
+def dry_run_saving_prompts(tmp_path: Path, sources: List[str], **overrides) -> None:
+    write_training_corpus(tmp_path)
+    factory = ScriptedClientFactory(ScriptedClient(lambda messages: "hola"))
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=True) as request_log:
+        model = DryRunRemoteLLMModel(make_config(tmp_path, **overrides), factory, request_log)
+        list(model.translate(sources, "en", "es"))
+
+
+def saved_prompts(exp_dir: Path) -> str:
+    return (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+
+
+def count_saved_prompts(exp_dir: Path) -> int:
+    return saved_prompts(exp_dir).count("===== Prompt ")
+
+
+def test_every_prompt_a_run_sends_is_saved_with_its_response(tmp_path: Path):
+    client = translate_saving_prompts(tmp_path, lambda messages: "hola", ["one", "two"])
+
+    saved = saved_prompts(tmp_path)
+    assert count_saved_prompts(tmp_path) == 2
+    assert all(messages[-1]["content"] in saved for messages in client.calls)
+    assert len(re.findall(r"^----- response -+\nhola$", saved, re.MULTILINE)) == 2
+
+
+def test_a_saved_prompt_is_labelled_as_translation_by_the_configured_model(tmp_path: Path):
+    translate_saving_prompts(tmp_path, lambda messages: "hola", ["one"], infer={"temperature": 0.7})
+
+    saved = saved_prompts(tmp_path)
+    assert re.search(r"^Request type: +translation$", saved, re.MULTILINE)
+    assert re.search(r"^Model: +gpt-4o$", saved, re.MULTILINE)
+    assert re.search(r"^Settings: +temperature=0.7, max_new_tokens=4096$", saved, re.MULTILINE)
+
+
+def test_an_api_key_among_the_litellm_options_is_not_saved_with_the_prompts(tmp_path: Path):
+    translate_saving_prompts(tmp_path, lambda messages: "hola", ["one"], params={"litellm": {"api_key": "sk-secret"}})
+
+    assert "sk-secret" not in saved_prompts(tmp_path)
+
+
+def test_the_response_is_saved_as_the_model_wrote_it(tmp_path: Path):
+    translate_saving_prompts(tmp_path, lambda messages: "```\nSpanish: hola\n```", ["one"])
+
+    assert "```\nSpanish: hola\n```" in saved_prompts(tmp_path)
+
+
+def test_the_follow_up_to_a_malformed_batch_reply_is_saved_too(tmp_path: Path):
+    replies = iter(["no numbers here", "1. uno\n2. dos"])
+    translate_saving_prompts(tmp_path, lambda messages: next(replies), ["one", "two"], infer={"infer_batch_size": 2})
+
+    saved = saved_prompts(tmp_path)
+    assert count_saved_prompts(tmp_path) == 2
+    assert re.search(r"^----- assistant message -+\nno numbers here$", saved, re.MULTILINE)
+
+
+def test_prompts_follow_the_text_when_a_later_batch_is_answered_before_an_earlier_one_is_corrected(tmp_path: Path):
+    second_batch_sent = threading.Event()
+
+    def respond(messages: List[Dict[str, str]]) -> str:
+        if "1. three" in messages[-1]["content"]:
+            second_batch_sent.set()
+        elif len(messages) == 2:
+            assert second_batch_sent.wait(timeout=30)
+            return "no numbers here"
+        return "1. uno\n2. dos"
+
+    sources = ["one", "two", "three", "four"]
+    translate_saving_prompts(tmp_path, respond, sources, infer={"infer_batch_size": 2, "concurrency": 2})
+
+    # The correction repeats the first batch's passages.
+    assert re.findall(r"^1\. (one|three)$", saved_prompts(tmp_path), re.MULTILINE) == ["one", "one", "three"]
+
+
+def test_the_prompts_of_a_batch_are_in_the_file_before_the_run_ends(tmp_path: Path):
+    prompts_saved_so_far: List[int] = []
+
+    def respond(messages: List[Dict[str, str]]) -> str:
+        if "last segment" in messages[-1]["content"]:
+            prompts_saved_so_far.append(count_saved_prompts(tmp_path))
+        return "hola"
+
+    translate_saving_prompts(tmp_path, respond, ["one", "two", "last segment"], infer={"concurrency": 1})
+
+    assert prompts_saved_so_far == [2]
+
+
+def test_a_prompt_answered_before_an_earlier_batch_fails_is_still_saved(tmp_path: Path):
+    second_batch_sent = threading.Event()
+
+    def respond(messages: List[Dict[str, str]]) -> str:
+        if "failing segment" not in messages[-1]["content"]:
+            second_batch_sent.set()
+            return "dos"
+        assert second_batch_sent.wait(timeout=30)
+        raise ValueError("out of credit")
+
+    with pytest.raises(ValueError, match="out of credit"):
+        translate_saving_prompts(tmp_path, respond, ["failing segment", "two"], infer={"concurrency": 2})
+
+    saved = saved_prompts(tmp_path)
+    assert re.findall(r"^----- (error|response) -+$", saved, re.MULTILINE) == ["error", "response"]
+
+
+def test_a_prompt_answered_by_a_saved_reply_is_not_saved(tmp_path: Path):
+    real, _ = make_model(tmp_path, lambda messages: "hola", infer={"concurrency": 1})
+    list(real.translate(["one"], "en", "es"))
+
+    client = translate_saving_prompts(tmp_path, lambda messages: "hola", ["one", "two"], infer={"concurrency": 1})
+
+    assert count_saved_prompts(tmp_path) == 1
+    assert client.calls[0][-1]["content"] in saved_prompts(tmp_path)
+
+
+def test_a_prompt_whose_request_fails_is_saved_with_the_error(tmp_path: Path):
+    def fail(messages: List[Dict[str, str]]) -> str:
+        raise ValueError("out of credit")
+
+    with pytest.raises(ValueError, match="out of credit"):
+        translate_saving_prompts(tmp_path, fail, ["one"])
+
+    assert count_saved_prompts(tmp_path) == 1
+    assert "ValueError: out of credit" in saved_prompts(tmp_path)
+
+
+def test_a_request_retried_by_the_client_is_saved_once(tmp_path: Path):
+    client, inner = retrying([HttpError(503), Completion("hola")])
+
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        description = LLMRequestDescription("translation", "a-model", {})
+        request_group = request_log.create_group()
+        recording_client = RecordingCompletionClient(client, request_group, description)
+        recording_client.complete([{"role": "user", "content": "one"}])
+        request_group.save()
+
+    assert inner.calls == 2
+    assert count_saved_prompts(tmp_path) == 1
+
+
+def test_the_recording_client_reports_what_the_wrapped_client_supports(tmp_path: Path):
+    client = ScriptedClient(lambda messages: "hola", logprobs_supported=True, tokens_per_word=3)
+    request_group = LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False).create_group()
+    description = LLMRequestDescription("translation", "a-model", {})
+    recording_client = RecordingCompletionClient(client, request_group, description)
+
+    assert recording_client.supports_logprobs()
+    assert recording_client.count_tokens("one two") == 6
+    assert recording_client.count_message_tokens([{"role": "user", "content": "one two"}]) == 6
+
+
+def test_the_recording_client_frames_a_reply_as_the_wrapped_client_does(tmp_path: Path):
+    client = LiteLLMCompletionClient(
+        "gpt-6.1-sol",
+        CompletionSettings(0.0, 16, 0, 10),
+        litellm=FakeLiteLLMPrices(),
+        token_counter=ReplyFramingCounter(),
+    )
+    request_group = LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False).create_group()
+    description = LLMRequestDescription("translation", "a-model", {})
+    recording_client = RecordingCompletionClient(client, request_group, description)
+
+    assert recording_client.count_reply_tokens(100) == 104
+
+
+def test_a_dry_run_saves_the_prompts_a_real_run_would_send(tmp_path: Path):
+    (tmp_path / "real").mkdir()
+    client = translate_saving_prompts(tmp_path / "real", lambda messages: "hola", ["one", "two"])
+    (tmp_path / "dry").mkdir()
+
+    dry_run_saving_prompts(tmp_path / "dry", ["one", "two"])
+
+    saved = saved_prompts(tmp_path / "dry")
+    assert count_saved_prompts(tmp_path / "dry") == 2
+    assert all(messages[-1]["content"] in saved for messages in client.calls)
+
+
+def test_a_dry_run_does_not_save_a_prompt_whose_reply_an_earlier_run_saved(tmp_path: Path):
+    real, _ = make_model(tmp_path, lambda messages: "hola", infer={"concurrency": 1})
+    list(real.translate(["one"], "en", "es"))
+
+    dry_run_saving_prompts(tmp_path, ["one", "two"], infer={"concurrency": 1})
+
+    assert count_saved_prompts(tmp_path) == 1
+
+
+def test_a_dry_run_saves_the_prompts_of_a_test_file_that_already_has_predictions(tmp_path: Path):
+    write_training_corpus(tmp_path)
+    input_path, translation_path = tmp_path / "test.src.txt", tmp_path / "test.trg-predictions.txt"
+    input_path.write_text("finished segment\n", encoding="utf-8")
+    translation_path.write_text("uno\n", encoding="utf-8")
+    factory = ScriptedClientFactory(ScriptedClient(lambda messages: "hola"))
+
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=True) as request_log:
+        model = DryRunRemoteLLMModel(make_config(tmp_path), factory, request_log)
+        model.has_completed_translation(input_path, translation_path)
+        model.translate_test_files([input_path], [translation_path])
+
+    assert "finished segment" in saved_prompts(tmp_path)
+
+
+def test_a_translator_closes_the_prompt_log_it_is_given(tmp_path: Path, caplog):
+    write_training_corpus(tmp_path)
+    request_log = LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False)
+    factory = ScriptedClientFactory(ScriptedClient(lambda messages: "hola"))
+    model = RemoteLLMModel(make_config(tmp_path), factory, request_log)
+
+    with caplog.at_level("INFO"):
+        with NMTTranslator(model, "last", Mock(), request_log) as translator:
+            list(translator.translate(["one"], "en", "es"))
+
+    assert "Saved 1 prompts" in caplog.text
+
+
+def test_a_dry_run_translator_closes_the_prompt_log_it_is_given(tmp_path: Path, caplog):
+    write_training_corpus(tmp_path)
+    request_log = LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=True)
+    factory = ScriptedClientFactory(ScriptedClient(lambda messages: "hola"))
+    model = DryRunRemoteLLMModel(make_config(tmp_path), factory, request_log)
+
+    with caplog.at_level("INFO"):
+        with DryRunTranslator(model, "last", Mock(), request_log) as translator:
+            list(translator.translate(["one"], "en", "es"))
+
+    assert "Saved 1 prompts that this dry run built but did not send" in caplog.text

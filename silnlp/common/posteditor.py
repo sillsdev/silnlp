@@ -7,6 +7,7 @@ from iso639 import Lang
 from iso639.exceptions import InvalidLanguageValue
 from machine.scripture import VerseRef
 from machine.translation.llm import (
+    Completion,
     ExampleRetrievalMethod,
     ExampleRetrieverFactory,
     LlmCompletionClient,
@@ -19,6 +20,7 @@ from machine.translation.llm import (
 from tqdm import tqdm
 
 from .context_verses import ContextVerseFinder, SourceVerse, TrainingCorpus
+from .llm_request_log import ChatPrompt, LLMRequestDescription, LLMRequestLog
 from .utils import merge_dict
 
 LOGGER = logging.getLogger(__name__)
@@ -65,10 +67,55 @@ class OpenRouterClientFactory:
         return OpenRouterLlmCompletionClient(model, api_key=self._api_key, **request_parameters)
 
 
+class RecordingLlmCompletionClient(LlmCompletionClient):
+    """Usage is counted by the client it wraps, not by this one."""
+
+    def __init__(
+        self, client: LlmCompletionClient, request_log: LLMRequestLog, request_description: LLMRequestDescription
+    ) -> None:
+        super().__init__()
+        self._client = client
+        self._request_group = request_log.create_group()
+        self._request_description = request_description
+
+    def complete(
+        self, messages: List[Dict[str, str]], logprobs: bool = False, response_schema: Optional[Dict[str, Any]] = None
+    ) -> Completion:
+        request_record = self._request_group.start_request(self._request_description, ChatPrompt(messages))
+        try:
+            completion = self._client.complete(messages, logprobs, response_schema)
+        except Exception as error:
+            request_record.save_with_error(error)
+            raise
+        request_record.save_with_responses([completion.text])
+        return completion
+
+    def save_requests(self) -> None:
+        self._request_group.save()
+
+    def supports_logprobs(self) -> bool:
+        return self._client.supports_logprobs()
+
+    def count_tokens(self, text: str) -> Optional[int]:
+        return self._client.count_tokens(text)
+
+    def __enter__(self) -> "RecordingLlmCompletionClient":
+        self._client.__enter__()
+        return self
+
+    def __exit__(
+        self,
+        exc_type: Optional[Type[BaseException]],
+        exc_value: Optional[BaseException],
+        traceback: Optional[TracebackType],
+    ) -> None:
+        self._client.__exit__(exc_type, exc_value, traceback)
+
+
 class DraftPosteditor(AbstractContextManager["DraftPosteditor"]):
     def __init__(
         self,
-        completion_client: LlmCompletionClient,
+        completion_client: RecordingLlmCompletionClient,
         llm_posteditor: LlmPostEditor,
         context_verse_finder: ContextVerseFinder,
         max_workers: int,
@@ -132,11 +179,17 @@ class DraftPosteditor(AbstractContextManager["DraftPosteditor"]):
             except PostEditBatchError as error:
                 LOGGER.warning(f"{error} The first error was: {error.__cause__}")
                 return error.results
+            finally:
+                # Saved for each text, so that its post-editing prompts follow the prompts that drafted it
+                self._completion_client.save_requests()
 
 
 class PosteditorFactory:
-    def __init__(self, config: dict, client_factory: OpenRouterClientFactory) -> None:
+    _LLM_REQUEST_TYPE = "post-editing"
+
+    def __init__(self, config: dict, client_factory: OpenRouterClientFactory, request_log: LLMRequestLog) -> None:
         self._client_factory = client_factory
+        self._request_log = request_log
         self._config = merge_dict(
             {
                 "model": "openai/gpt-6.1-sol",
@@ -184,8 +237,13 @@ class PosteditorFactory:
             self._config["segments_per_request"],
         )
 
-    def _create_completion_client(self) -> LlmCompletionClient:
-        return self._client_factory.create(self._config["model"], self._request_parameters())
+    def _create_completion_client(self) -> RecordingLlmCompletionClient:
+        request_parameters = self._request_parameters()
+        return RecordingLlmCompletionClient(
+            self._client_factory.create(self._config["model"], request_parameters),
+            self._request_log,
+            LLMRequestDescription(self._LLM_REQUEST_TYPE, self._config["model"], request_parameters),
+        )
 
     def _request_parameters(self) -> Dict[str, Any]:
         routing: Dict[str, Any] = {}
