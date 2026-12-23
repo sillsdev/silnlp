@@ -100,6 +100,20 @@ class RequestUsage:
             table.add_row("Cost", self.describe_cost())
 
 
+class UsageTotal:
+    """What the separate estimates of one dry run come to together."""
+
+    def __init__(self) -> None:
+        self._usage = RequestUsage()
+
+    def include(self, usage: RequestUsage) -> None:
+        self._usage = self._usage + usage
+
+    def add_rows_to(self, table: UsageSummaryTable) -> None:
+        self._usage.add_requests_row_to(table)
+        self._usage.add_tokens_and_cost_rows_to(table)
+
+
 class RunUsage:
     """The requests a translation run sent, and the saved replies it reused and translations it copied instead."""
 
@@ -127,6 +141,10 @@ class RunUsage:
             self._request_usage = self._request_usage + other._request_usage
             self._reused_replies += other._reused_replies
             self._copied_translations += other._copied_translations
+
+    def add_usage_to(self, total: UsageTotal) -> None:
+        with self._lock:
+            total.include(self._request_usage)
 
     def describe(self) -> str:
         with self._lock:

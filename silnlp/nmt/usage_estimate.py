@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from .billing_scheme import BillingScheme, DirectBillingScheme
 from .example_retrieval import LengthRatio
-from .llm_usage import RequestUsage
+from .llm_usage import RequestUsage, UsageTotal
 from .prompt_caching import (
     PrefixPromptCachingPolicy,
     PromptCachingPolicy,
@@ -169,6 +169,15 @@ class EstimateTotals:
             self._usage_if_cached = self._usage_if_cached + estimate.usage_if_cached
             self._reasoning_tokens += estimate.reasoning_tokens
 
+    def add_rows_to(self, table: UsageSummaryTable) -> None:
+        with self._lock:
+            self._usage.add_requests_row_to(table)
+            self._usage.add_tokens_and_cost_rows_to(table)
+
+    def add_usage_to(self, total: UsageTotal) -> None:
+        with self._lock:
+            total.include(self._usage)
+
     def add_notes_to(self, table: UsageSummaryTable, cost_estimator: RequestCostEstimator) -> None:
         with self._lock:
             if self._usage.is_empty():
@@ -201,16 +210,35 @@ class UsageEstimator:
         self._totals = EstimateTotals()
 
     def estimate(self, messages: List[Dict[str, str]], texts: Sequence[str]) -> RequestUsage:
-        estimate = self._cost_estimator.estimate(
-            self._tokens.count_messages(messages),
-            self._reply_tokens(texts),
-            self._cache_tracker.next_request(messages),
+        return self._estimate(messages, self._tokens.count_messages(messages), self._reply_tokens(texts))
+
+    def estimate_with_stand_ins(
+        self, messages: List[Dict[str, str]], reply: str, stand_in_sources: Sequence[str]
+    ) -> RequestUsage:
+        # Each source stands in, once in the prompt and once in the reply, for a target text that doesn't exist yet
+        source_tokens = [self._tokens.count(source) for source in stand_in_sources]
+        correction = sum(self._length_ratio.scale(tokens) - tokens for tokens in source_tokens)
+        return self._estimate(
+            messages, self._tokens.count_messages(messages) + correction, self._tokens.count(reply) + correction
         )
-        self._totals.add(estimate)
-        return estimate.usage
 
     def add_notes_to(self, table: UsageSummaryTable) -> None:
         self._totals.add_notes_to(table, self._cost_estimator)
+
+    def add_rows_to(self, table: UsageSummaryTable) -> None:
+        """For a run whose every request was estimated here, with none reused or skipped."""
+        self._totals.add_rows_to(table)
+        self.add_notes_to(table)
+
+    def add_usage_to(self, total: UsageTotal) -> None:
+        self._totals.add_usage_to(total)
+
+    def _estimate(self, messages: List[Dict[str, str]], prompt_tokens: int, reply_tokens: int) -> RequestUsage:
+        estimate = self._cost_estimator.estimate(
+            prompt_tokens, reply_tokens, self._cache_tracker.next_request(messages)
+        )
+        self._totals.add(estimate)
+        return estimate.usage
 
     def _reply_tokens(self, texts: Sequence[str]) -> int:
         tokens = self._length_ratio.scale(self._tokens.count("\n".join(texts)))

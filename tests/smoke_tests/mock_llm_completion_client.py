@@ -4,7 +4,12 @@ from typing import Any, Dict, List, Optional, Sequence, Type
 
 from machine.translation.llm import Completion, LlmCompletionClient, RefusalError
 
-from silnlp.common.posteditor import OpenRouterClientFactory
+from silnlp.common.posteditor import (
+    DryRunSegmentPosteditorFactory,
+    OpenRouterClientFactory,
+    PosteditUsageEstimatorFactory,
+)
+from silnlp.nmt.openrouter_models import OpenRouterModelList
 
 
 class MockLlmCompletionClient(LlmCompletionClient):
@@ -55,3 +60,39 @@ class MockOpenRouterClientFactory(OpenRouterClientFactory):
         self.models.append(model)
         self.request_parameters.append(request_parameters)
         return self._client
+
+
+class WordCountingLiteLLM:
+    """LiteLLM's token counting, narrowed to a count of words, for a model it doesn't know can reason."""
+
+    def token_counter(
+        self, model: str, text: Optional[str] = None, messages: Optional[List[Dict[str, str]]] = None
+    ) -> int:
+        if messages is not None:
+            return sum(len(message["content"].split()) for message in messages)
+        assert text is not None
+        return len(text.split())
+
+    def supports_reasoning(self, model: str) -> bool:
+        return False
+
+
+class FixedOpenRouterModelList(OpenRouterModelList):
+    def __init__(self, models: List[dict]) -> None:
+        super().__init__()
+        self._models = models
+
+    def fetch(self) -> List[dict]:
+        return self._models
+
+
+class MockPosteditUsageEstimatorFactory(PosteditUsageEstimatorFactory):
+    """Estimates from the listings given and a count of words, so a dry run needs neither the network nor LiteLLM."""
+
+    def __init__(self, models: Sequence[dict] = ()) -> None:
+        super().__init__(FixedOpenRouterModelList(list(models)), WordCountingLiteLLM())
+
+
+class MockDryRunSegmentPosteditorFactory(DryRunSegmentPosteditorFactory):
+    def __init__(self, models: Sequence[dict] = ()) -> None:
+        super().__init__(MockPosteditUsageEstimatorFactory(models))

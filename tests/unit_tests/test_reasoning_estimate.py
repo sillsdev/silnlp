@@ -78,7 +78,7 @@ def test_a_thinking_budget_that_crowds_out_the_reply_warns_once(caplog):
         estimate.tokens_for(100)
 
     assert caplog.text.count("cut short or blank") == 1
-    assert "1,000 of infer.max_new_tokens" in caplog.text
+    assert "all 1,000 output tokens" in caplog.text
 
 
 def test_a_thinking_budget_is_announced_as_an_upper_bound_when_first_estimated(caplog):
@@ -167,8 +167,12 @@ def test_reasoning_to_the_limit_warns_once_that_replies_will_be_cut_short(caplog
         estimate.tokens_for(100)
 
     assert caplog.text.count("cut short or blank") == 1
-    assert "gemini/gemini-3.7-flash is estimated to reason until infer.max_new_tokens runs out" in caplog.text
-    assert "Measured with max_new_tokens at 4,096 for a test." in caplog.text
+    assert "gemini/gemini-3.7-flash is estimated to reason until a request's output token limit runs out" in caplog.text
+    assert "Measured with a limit of 4,096 for a test." in caplog.text
+
+
+def test_reasoning_to_the_limit_is_unknown_for_requests_without_a_limit():
+    assert isinstance(ReasoningToTheLimit("a-model", 4096, "a test").for_uncapped_requests(), UnknownReasoning)
 
 
 def test_a_total_with_reasoning_to_the_limit_is_described_as_an_upper_bound():

@@ -92,6 +92,12 @@ class OpenRouterListing:
     def can_reason(self) -> bool:
         return "reasoning" in self._entry.get("supported_parameters", [])
 
+    def max_output_tokens(self) -> Optional[int]:
+        # A model OpenRouter lists without an output cap can fill what its context window leaves.
+        top_provider = self._entry.get("top_provider") or {}
+        limit = top_provider.get("max_completion_tokens") or self._entry.get("context_length")
+        return int(limit) if limit else None
+
 
 class OpenRouterListings:
     def __init__(self, model_list: OpenRouterModelList) -> None:
