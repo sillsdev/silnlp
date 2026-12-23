@@ -1,6 +1,7 @@
 import csv
 import json
 import math
+import re
 import shutil
 from pathlib import Path
 from typing import Callable, Dict, List
@@ -9,11 +10,17 @@ import pytest
 import yaml
 
 from silnlp.common.environment import SilNlpEnv
-from silnlp.common.posteditor import PosteditConfig
+from silnlp.common.posteditor import OpenRouterSegmentPosteditorFactory, PosteditConfig
 from silnlp.nmt import test as nmt_test
 from silnlp.nmt.config import Config
 from silnlp.nmt.config_utils import load_config
-from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
+from silnlp.nmt.predictions_posteditor import PredictionsFileReader, PredictionsPosteditor
+from silnlp.nmt.run_mode import DryRun, RealRun, RunMode
+from tests.smoke_tests.mock_llm_completion_client import (
+    MockLlmCompletionClient,
+    MockOpenRouterClientFactory,
+    MockPosteditUsageEstimatorFactory,
+)
 from tests.smoke_tests.mock_pretrained_model import (
     FixedTranslationPreTrainedModelProviderFactory,
     mock_sequence_log_prob,
@@ -121,7 +128,7 @@ def test_test_scores_postedited_drafts_beside_the_raw_drafts():
         scorers={"bleu"},
         model=model,
         postedit_config=postedit_config,
-        completion_client_factory=MockOpenRouterClientFactory(client),
+        run_mode=RealRun(MockOpenRouterClientFactory(client)),
     )
 
     scores = read_scores(exp_dir / f"scores-{CHECKPOINT_STEP}.csv")
@@ -146,7 +153,7 @@ def test_test_does_not_postedit_the_same_predictions_twice():
         last=True,
         model=model,
         postedit_config=postedit_config,
-        completion_client_factory=MockOpenRouterClientFactory(MockLlmCompletionClient()),
+        run_mode=RealRun(MockOpenRouterClientFactory(MockLlmCompletionClient())),
     )
     client = MockLlmCompletionClient()
 
@@ -155,10 +162,103 @@ def test_test_does_not_postedit_the_same_predictions_twice():
         last=True,
         model=model,
         postedit_config=postedit_config,
-        completion_client_factory=MockOpenRouterClientFactory(client),
+        run_mode=RealRun(MockOpenRouterClientFactory(client)),
     )
 
     assert client.requests == []
+
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+
+
+def test_predictions_translated_again_after_postediting_are_postedited_again(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(environment, lambda config: None)
+    run_test_step_with_passage_consistency(environment, MockLlmCompletionClient())
+    for predictions_path in exp_dir.glob("test.trg-predictions.*"):
+        predictions_path.unlink()
+    client = MockLlmCompletionClient()
+
+    run_test_step_with_passage_consistency(environment, client)
+
+    assert client.requests != []
+
+
+def test_forced_postediting_postedits_predictions_that_have_a_current_postedit(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    copy_experiment(environment, lambda config: None)
+    run_test_step_with_passage_consistency(environment, MockLlmCompletionClient())
+    config = load_config(EXPERIMENT_NAME, environment)
+    isos = (config.default_test_src_iso, config.default_test_trg_iso)
+    client = MockLlmCompletionClient()
+    posteditor = PredictionsPosteditor(
+        config,
+        PredictionsFileReader(config.create_tokenizer()),
+        PosteditConfig(PASSAGE_CONSISTENCY),
+        OpenRouterSegmentPosteditorFactory(MockOpenRouterClientFactory(client)),
+    )
+
+    posteditor.postedit(
+        [f"test.trg-predictions.txt.{CHECKPOINT_STEP}"], [config.test_vref_filename(*isos)], [isos], {}, force=True
+    )
+
+    assert client.requests != []
+
+
+def test_verses_outside_the_books_being_scored_are_not_postedited(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path)
+    exp_dir = copy_experiment(environment, postedit_one_verse_per_request)
+    config = load_config(EXPERIMENT_NAME, environment)
+    isos = (config.default_test_src_iso, config.default_test_trg_iso)
+    vrefs = read_lines(exp_dir / config.test_vref_filename(*isos))
+    sources = read_lines(exp_dir / config.test_src_detok_filename(*isos))
+    client = MockLlmCompletionClient()
+
+    nmt_test.test(
+        config=config,
+        last=True,
+        books=["1JN"],
+        model=create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory()),
+        postedit_config=PosteditConfig(PASSAGE_CONSISTENCY),
+        run_mode=RealRun(MockOpenRouterClientFactory(client)),
+    )
+
+    postedited = [
+        source for source in sources if any(messages[-1]["content"].endswith(source) for messages in client.requests)
+    ]
+    assert postedited == [source for vref, source in zip(vrefs, sources) if vref.startswith("1JN")]
+
+
+def test_a_dry_run_of_postediting_writes_no_postedited_drafts_and_scores_the_raw_drafts(caplog):
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+    run_mode = DryRun(MockPosteditUsageEstimatorFactory(), can_postedit=True)
+
+    with caplog.at_level("INFO"):
+        run_scored_test_step_with_passage_consistency(environment, run_mode)
+        run_mode.finish()
+
+    assert not (exp_dir / postedited_detok_predictions_file_name(PosteditConfig(PASSAGE_CONSISTENCY))).exists()
+    assert scored_options(exp_dir) == [""]
+    assert "Dry run: post-editing with" in caplog.text
+
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+
+
+def test_a_dry_run_estimates_and_scores_predictions_already_postedited(caplog):
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
+    client = MockLlmCompletionClient()
+    run_scored_test_step_with_passage_consistency(environment, RealRun(MockOpenRouterClientFactory(client)))
+    run_mode = DryRun(MockPosteditUsageEstimatorFactory(), can_postedit=True)
+
+    with caplog.at_level("INFO"):
+        run_scored_test_step_with_passage_consistency(environment, run_mode)
+        run_mode.finish()
+
+    assert re.search(rf"Requests\s+{len(client.requests)}\n", caplog.text)
+    assert scored_options(exp_dir) == ["", PosteditConfig(PASSAGE_CONSISTENCY).get_options_label()]
 
     delete_generated_paths(exp_dir, TEST_OUTPUT_PATTERNS)
 
@@ -294,7 +394,19 @@ def run_test_step_with_passage_consistency(environment: SilNlpEnv, client: MockL
         last=True,
         model=create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory()),
         postedit_config=PosteditConfig(PASSAGE_CONSISTENCY),
-        completion_client_factory=MockOpenRouterClientFactory(client),
+        run_mode=RealRun(MockOpenRouterClientFactory(client)),
+    )
+
+
+def run_scored_test_step_with_passage_consistency(environment: SilNlpEnv, run_mode: RunMode) -> None:
+    config = load_config(EXPERIMENT_NAME, environment)
+    nmt_test.test(
+        config=config,
+        last=True,
+        scorers={"bleu"},
+        model=create_model_with_mock_pretrained_model(config, FixedTranslationPreTrainedModelProviderFactory()),
+        postedit_config=PosteditConfig(PASSAGE_CONSISTENCY),
+        run_mode=run_mode,
     )
 
 
@@ -411,6 +523,11 @@ def expected_confidence(sentence_index: int):
     # The mock model's scores are float32 values, and the scores in the verse scores file are
     # rounded to eight decimal places, so the confidences are compared approximately.
     return pytest.approx(math.exp(mock_sequence_log_prob(sentence_index)), abs=1e-6)
+
+
+def scored_options(exp_dir: Path) -> List[str]:
+    scores = read_scores(exp_dir / f"scores-{CHECKPOINT_STEP}.csv")
+    return [score["options"] for score in scores if score["book"] == "ALL"]
 
 
 def read_scores(path: Path, delimiter: str = ",") -> List[Dict[str, str]]:

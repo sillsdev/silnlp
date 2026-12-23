@@ -25,6 +25,9 @@ class ReasoningEstimate(ABC):
     def describe_total(self, reasoning_tokens: int) -> str:
         return ""
 
+    def for_uncapped_requests(self) -> "ReasoningEstimate":
+        return self
+
     def _announce(self) -> None:
         pass
 
@@ -75,8 +78,9 @@ class LimitedReasoning(ReasoningEstimate):
                 return
             self._warned_of_cut_off_replies = True
         LOGGER.warning(
-            "Dry run: reasoning could use up all %s of infer.max_new_tokens before some replies are complete, "
-            "which leaves them cut short or blank in a real run. Raise max_new_tokens or lower infer_batch_size.",
+            "Dry run: reasoning could use up all %s output tokens a request allows before some replies are "
+            "complete, which leaves them cut short or blank in a real run. Raise the output token limit or send "
+            "fewer verses per request.",
             f"{self._max_new_tokens:,}",
         )
 
@@ -130,10 +134,15 @@ class ReasoningToTheLimit(LimitedReasoning):
         self._model = model
         self._measured_for = measured_for
 
+    def for_uncapped_requests(self) -> ReasoningEstimate:
+        # Its rate was measured as all the room a cap leaves, which says nothing of how far it reasons without one
+        return UnknownReasoning(self._model)
+
     def _announce(self) -> None:
         LOGGER.warning(
-            "Dry run: %s is estimated to reason until infer.max_new_tokens runs out, which leaves replies cut short or "
-            "blank in a real run; a lower reasoning effort avoids this. Measured with max_new_tokens at 4,096 for %s.",
+            "Dry run: %s is estimated to reason until a request's output token limit runs out, which leaves replies "
+            "cut short or blank in a real run; a lower reasoning effort avoids this. Measured with a limit of 4,096 "
+            "for %s.",
             self._model,
             self._measured_for,
         )

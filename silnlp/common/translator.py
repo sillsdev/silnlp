@@ -439,6 +439,9 @@ class Translator(AbstractContextManager["Translator"], ABC):
             )
         )
         if not self.produces_translations():
+            # Placeholder drafts are never written, but an estimating posteditor can say what post-editing would cost
+            if posteditor is not None and not posteditor.produces_postedits():
+                sentences.to_translated_text_row_collection(sentence_translation_groups).postedit(posteditor)
             return
 
         text_behavior = (
@@ -455,6 +458,8 @@ class Translator(AbstractContextManager["Translator"], ABC):
                 if posteditor is None:
                     continue
                 text_rows = translated_text_rows.postedit(posteditor)
+                if not posteditor.produces_postedits():
+                    continue
             for draft_index, translated_draft in enumerate(text_rows.get_translated_drafts(), 1):
                 text_rows.construct_postprocessing_rows_for_draft_index(
                     postprocess_handler, draft_index, alignment_training_corpus

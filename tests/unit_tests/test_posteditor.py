@@ -5,7 +5,13 @@ from machine.corpora import ScriptureRef, TextRowFlags
 from machine.scripture import ENGLISH_VERSIFICATION, ORIGINAL_VERSIFICATION, VerseRef
 
 from silnlp.common.context_verses import SourceVerse, TrainingCorpus, VerseRow
-from silnlp.common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
+from silnlp.common.posteditor import (
+    DraftPosteditor,
+    DraftPosteditorFactory,
+    MissingApiKeyError,
+    OpenRouterClientFactory,
+    OpenRouterSegmentPosteditorFactory,
+)
 from silnlp.common.translation_data_structures import (
     SentenceTranslation,
     SentenceTranslationGroup,
@@ -13,22 +19,7 @@ from silnlp.common.translation_data_structures import (
     TranslatedTextRowCollection,
 )
 from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
-
-VERSE_1 = "The book of the genealogy of Jesus Christ, the son of David, the son of Abraham."
-VERSE_2 = (
-    "Abraham was the father of Isaac, and Isaac the father of Jacob, and Jacob the father of Judah and his brothers,"
-)
-VERSE_3 = (
-    "and Judah the father of Perez and Zerah by Tamar, and Perez the father of Hezron, and Hezron the father of Ram,"
-)
-SCRIPTURE_REFS = [ScriptureRef.parse("MAT 1:1"), ScriptureRef.parse("MAT 1:2"), ScriptureRef.parse("MAT 1:3")]
-REFS = [ref.verse_ref for ref in SCRIPTURE_REFS]
-SOURCES = [VERSE_1, VERSE_2, VERSE_3]
-DRAFTS = [
-    "Libro de la genealogía de Jesucristo, hijo de David, hijo de Abraham.",
-    "Abraham engendró a Isaac, Isaac a Jacob, y Jacob a Judá y a sus hermanos.",
-    "Judá engendró de Tamar a Fares y a Zara, Fares a Esrom, y Esrom a Aram.",
-]
+from tests.utils.posteditor_test_utils import DRAFTS, REFS, SCRIPTURE_REFS, SOURCES, VERSE_1, VERSE_2, VERSE_3
 
 
 def _create_posteditor(
@@ -38,11 +29,11 @@ def _create_posteditor(
     source_verses: Sequence[SourceVerse] = (),
     trg_iso: str = "es",
 ) -> DraftPosteditor:
-    posteditor_factory = PosteditorFactory(
+    draft_posteditor_factory = DraftPosteditorFactory(
         {"max_workers": 1, "context_verses": 1, "segments_per_request": 1, **(settings or {})},
-        MockOpenRouterClientFactory(client),
+        OpenRouterSegmentPosteditorFactory(MockOpenRouterClientFactory(client)),
     )
-    return posteditor_factory.create_posteditor(
+    return draft_posteditor_factory.create_posteditor(
         "en",
         trg_iso,
         training_corpus or TrainingCorpus([]),
@@ -51,7 +42,9 @@ def _create_posteditor(
 
 
 def _create_posteditor_from(client_factory: OpenRouterClientFactory, settings: dict) -> DraftPosteditor:
-    return PosteditorFactory(settings, client_factory).create_posteditor("en", "es", TrainingCorpus([]), [])
+    return DraftPosteditorFactory(settings, OpenRouterSegmentPosteditorFactory(client_factory)).create_posteditor(
+        "en", "es", TrainingCorpus([]), []
+    )
 
 
 def _row(vref: str, source: str, target: str) -> VerseRow:
@@ -549,26 +542,26 @@ def test_the_configured_model_is_requested():
 
 
 def test_requests_go_to_openai_flex_then_openai_by_default():
-    assert _request_parameters_for({}) == {
-        "provider": {
-            "only": ["openai/flex", "openai"],
-            "order": ["openai/flex", "openai"],
-            "allow_fallbacks": False,
-        }
+    assert _request_parameters_for({})["provider"] == {
+        "only": ["openai/flex", "openai"],
+        "order": ["openai/flex", "openai"],
+        "allow_fallbacks": False,
     }
 
 
 def test_requests_are_routed_freely_without_a_provider():
-    assert _request_parameters_for({"provider": None}) == {}
+    assert "provider" not in _request_parameters_for({"provider": None})
+
+
+def test_the_default_seed_is_kept_alongside_other_openrouter_settings():
+    assert _request_parameters_for({"openrouter": {"temperature": 0.2}})["seed"] == 111
 
 
 def test_a_configured_provider_is_the_only_one_requested():
-    assert _request_parameters_for({"provider": "google-vertex/global/flex"}) == {
-        "provider": {
-            "only": ["google-vertex/global/flex"],
-            "order": ["google-vertex/global/flex"],
-            "allow_fallbacks": False,
-        }
+    assert _request_parameters_for({"provider": "google-vertex/global/flex"})["provider"] == {
+        "only": ["google-vertex/global/flex"],
+        "order": ["google-vertex/global/flex"],
+        "allow_fallbacks": False,
     }
 
 
