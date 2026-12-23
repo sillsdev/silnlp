@@ -9,7 +9,8 @@ from clearml.backend_api.session.session import LoginError
 
 from silnlp.common.environment import SilNlpEnv
 
-from .config_utils import create_config
+from .config_utils import create_config, load_config_from_exp_dir
+from .experiment_config_file import ExperimentConfigFile
 
 LOGGER = logging.getLogger(__name__)
 
@@ -115,11 +116,7 @@ class SILClearML:
         # if the project/experiment yaml file already exists, use it to re-read the config.  If not, write it.
         exp_dir = self.environment.get_mt_exp_dir(self.name)
         if self.task is None:
-            with (exp_dir / "config.yml").open("r", encoding="utf-8") as file:
-                config = yaml.safe_load(file)
-            if config is None or len(config.keys()) == 0:
-                raise RuntimeError("Config file has no contents. Config file path: " + str(exp_dir / "config.yml"))
-            self.config = create_config(exp_dir, config, self.environment)
+            self.config = load_config_from_exp_dir(exp_dir, self.environment)
             return
         # There is a ClearML task - lets' do more complex importing.
         proj_dir = self.environment.get_mt_exp_dir(self.clearml_project_folder)
@@ -128,14 +125,7 @@ class SILClearML:
             if not (exp_dir / "config.yml").exists():
                 exp_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy(str(proj_dir / "config.yml"), str(exp_dir / "config.yml"))
-        if (exp_dir / "config.yml").exists():
-            # read in the project/experiment yaml file
-            with (exp_dir / "config.yml").open("r", encoding="utf-8") as file:
-                config = yaml.safe_load(file)
-        else:
-            config = {}
-        if config is None or len(config.keys()) == 0:
-            raise RuntimeError("Config file has no contents. Config file path: " + str(exp_dir / "config.yml"))
+        config = ExperimentConfigFile(exp_dir).read()
 
         # connect it with ClearML
         # - if it is run locally, it will set the config parameters in the clearml server
