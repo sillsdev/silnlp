@@ -1,3 +1,4 @@
+import argparse
 import csv
 import re
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 
 from silnlp.common.environment import SilNlpEnv
 from silnlp.common.onboard_project import (
+    OnboardingArguments,
     OnboardingProject,
     OnboardingReportCreator,
     OnboardingRequest,
@@ -791,3 +793,67 @@ def test_reference_project_names_written_on_one_line_with_a_space(tmp_path: Path
 
 def test_reference_project_names_written_on_one_line_with_a_semicolon(tmp_path: Path):
     assert _reference_project_names(tmp_path, "REF1; REF2") == ["REF1", "REF2"]
+
+
+def _onboarding_arguments(**overrides) -> OnboardingArguments:
+    parsed_args = {
+        "draft_source": None,
+        "bt_project": None,
+        "ref_projects": None,
+        "copy_from": None,
+        "datestamp": False,
+        "overwrite": False,
+        "extract_corpora": False,
+        "collect_verse_counts": False,
+        "wildebeest": False,
+        "stats": False,
+        "align": False,
+        "align_isos": None,
+        "completed_books": None,
+        "planned_books": None,
+    }
+    return OnboardingArguments(argparse.Namespace(**{**parsed_args, **overrides}))
+
+
+def test_command_line_overwrite_applies_to_every_project_in_the_request(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    arguments = _onboarding_arguments(draft_source="DRAFT", bt_project="BT", ref_projects=["REF"], overwrite=True)
+
+    request = OnboardingRequest({"onboarding": arguments.create_onboarding_config("MAIN")}, environment)
+
+    assert request.main_project.overwrite
+    assert [(project.project_name, project.overwrite) for project in request.reference_projects] == [
+        ("DRAFT", True),
+        ("BT", True),
+        ("REF", True),
+    ]
+
+
+def test_a_command_line_request_without_reference_projects_has_no_reference_projects(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+
+    request = OnboardingRequest({"onboarding": _onboarding_arguments().create_onboarding_config("MAIN")}, environment)
+
+    assert request.reference_projects == []
+
+
+def test_command_line_alignment_isos_turn_on_alignment():
+    assert _onboarding_arguments(align_isos=["eng"]).create_onboarding_config("MAIN")["align"]
+
+
+def _reference_project_overwrite(tmp_path: Path, onboarding_config: dict) -> bool:
+    environment = SilNlpEnv.create_environment_with_mt_dir(tmp_path / "MT")
+    request = OnboardingRequest({"onboarding": {"main_project": "MAIN", **onboarding_config}}, environment)
+    return request.reference_projects[0].overwrite
+
+
+def test_a_draft_source_entry_without_overwrite_is_not_overwritten(tmp_path: Path):
+    assert not _reference_project_overwrite(tmp_path, {"draft_source": {"project_name": "DRAFT"}})
+
+
+def test_a_back_translation_entry_without_overwrite_is_not_overwritten(tmp_path: Path):
+    assert not _reference_project_overwrite(tmp_path, {"bt_project": {"project_name": "BT"}})
+
+
+def test_a_reference_project_entry_without_overwrite_is_not_overwritten(tmp_path: Path):
+    assert not _reference_project_overwrite(tmp_path, {"ref_projects": [{"project_name": "REF"}]})

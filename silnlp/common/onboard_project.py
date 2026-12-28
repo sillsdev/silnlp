@@ -800,7 +800,7 @@ class OnboardingRequest:
                 OnboardingProject(
                     project_name=(draft_source_config["project_name"]),
                     project_type=ProjectType.DRAFT_SOURCE,
-                    overwrite=draft_source_config["overwrite"],
+                    overwrite=draft_source_config.get("overwrite", False),
                     environment=self.environment,
                 )
             )
@@ -813,7 +813,7 @@ class OnboardingRequest:
                 OnboardingProject(
                     project_name=(bt_project_config["project_name"]),
                     project_type=ProjectType.BT,
-                    overwrite=bt_project_config["overwrite"],
+                    overwrite=bt_project_config.get("overwrite", False),
                     environment=self.environment,
                 )
             )
@@ -831,7 +831,7 @@ class OnboardingRequest:
                 reference_project = OnboardingProject(
                     project_name=ref_project_name,
                     project_type=ProjectType.REFERENCE,
-                    overwrite=ref_project["overwrite"],
+                    overwrite=ref_project.get("overwrite", False),
                     environment=self.environment,
                 )
                 self.reference_projects.append(reference_project)
@@ -1147,6 +1147,35 @@ def append_datestamp(project_name: str) -> str:
     return f"{project_name}_{datestamp}"
 
 
+class OnboardingArguments:
+    def __init__(self, args: argparse.Namespace) -> None:
+        self._args = args
+
+    def create_onboarding_config(self, main_project: str) -> dict:
+        args = self._args
+        return {
+            "main_project": main_project,
+            "draft_source": self._create_project_entry(args.draft_source) if args.draft_source else None,
+            "bt_project": self._create_project_entry(args.bt_project) if args.bt_project else None,
+            "ref_projects": [self._create_project_entry(project_name) for project_name in args.ref_projects or []],
+            "copy_from": str(args.copy_from) if args.copy_from else None,
+            "datestamp": args.datestamp,
+            "overwrite": args.overwrite,
+            "extract_corpora": args.extract_corpora,
+            "collect_verse_counts": args.collect_verse_counts,
+            "wildebeest": args.wildebeest,
+            "stats": args.stats,
+            "align": args.align or bool(args.align_isos),
+            "align_isos": args.align_isos or [],
+            "output_folder": None,
+            "completed_books": args.completed_books or [],
+            "planned_books": args.planned_books or [],
+        }
+
+    def _create_project_entry(self, project_name: str) -> dict:
+        return {"project_name": project_name, "overwrite": self._args.overwrite}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Performs several steps to onboard a new project before training a model.",
@@ -1284,6 +1313,7 @@ def main() -> None:
         for i, main_project in enumerate(args.main_projects):
             project_configs[main_project] = args.config[i]
 
+    onboarding_arguments = OnboardingArguments(args)
     onboarding_requests: list[OnboardingRequest] = []
     for main_project in args.main_projects:
         if args.config:
@@ -1295,35 +1325,7 @@ def main() -> None:
         else:
             config = {}
         if config.get("onboarding", None) is None:
-            if args.align_isos and not args.align:
-                args.align = True
-            draft_source_config = None
-            if args.draft_source:
-                draft_source_config = {"project_name": args.draft_source}
-            bt_project_config = None
-            if args.bt_project:
-                bt_project_config = {"project_name": args.bt_project}
-            ref_projects_config = [None]
-            if args.ref_projects:
-                ref_projects_config = [{"project_name": ref_project} for ref_project in args.ref_projects]
-            config["onboarding"] = {
-                "main_project": main_project,
-                "draft_source": draft_source_config if args.draft_source else None,
-                "bt_project": bt_project_config if args.bt_project else None,
-                "ref_projects": ref_projects_config,
-                "copy_from": str(args.copy_from) if args.copy_from else None,
-                "datestamp": args.datestamp,
-                "overwrite": args.overwrite,
-                "extract_corpora": args.extract_corpora,
-                "collect_verse_counts": args.collect_verse_counts,
-                "wildebeest": args.wildebeest,
-                "stats": args.stats,
-                "align": args.align,
-                "align_isos": args.align_isos if args.align_isos else [],
-                "output_folder": None,
-                "completed_books": args.completed_books if args.completed_books else [],
-                "planned_books": args.planned_books if args.planned_books else [],
-            }
+            config["onboarding"] = onboarding_arguments.create_onboarding_config(main_project)
 
         onboarding_request: OnboardingRequest = OnboardingRequest(config=config, environment=environment)
         onboarding_request.prepare_and_upload_projects()
