@@ -1,4 +1,5 @@
 import math
+import re
 import shutil
 from pathlib import Path
 from typing import Dict, List
@@ -9,6 +10,7 @@ import yaml
 from silnlp.common.alignment_training_corpus import AlignmentTrainingCorpus
 from silnlp.common.draft_options import DraftOptions, DraftVariant
 from silnlp.common.environment import SilNlpEnv
+from silnlp.common.llm_request_log import LLMRequestLog, NullLLMRequestLog
 from silnlp.common.posteditor import OpenRouterClientFactory
 from silnlp.common.postprocessor import PostprocessConfig, PostprocessHandler
 from silnlp.nmt.config_utils import load_config
@@ -282,6 +284,31 @@ def test_postprocess_draft_places_markers_without_training_data():
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
 
 
+def test_translate_saves_the_postedit_prompts_in_the_log_of_the_run_it_belongs_to(tmp_path: Path):
+    environment = SilNlpEnv.create_environment_with_mt_experiments_dir(tmp_path)
+    exp_dir = copy_experiment(tmp_path)
+    client = MockLlmCompletionClient()
+
+    with LLMRequestLog.create(exp_dir, save_prompts=True, dry_run=False) as request_log:
+        translation_task = create_translation_task(
+            EXPERIMENT_NAME,
+            environment,
+            FixedTranslationPreTrainedModelProviderFactory(),
+            MockOpenRouterClientFactory(client),
+            request_log,
+        )
+        translation_task.translate_files(
+            src=SOURCE_USFM_FILE_NAME,
+            trg=None,
+            src_iso=None,
+            trg_iso=None,
+            draft_options=DraftOptions([{"passage_consistency": True}], environment),
+        )
+
+    saved = (exp_dir / "llm_prompts.txt").read_text(encoding="utf-8")
+    assert len(re.findall(r"^Request type: +post-editing$", saved, re.MULTILINE)) == len(client.requests)
+
+
 def variant_draft_path(draft_path: Path, options: dict, environment: SilNlpEnv) -> Path:
     return draft_path.with_stem(draft_path.stem + DraftVariant.from_options(options, environment).get_draft_suffix())
 
@@ -301,6 +328,7 @@ def create_translation_task(
     environment: SilNlpEnv,
     model_provider_factory: FixedTranslationPreTrainedModelProviderFactory,
     completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(api_key=None),
+    request_log: LLMRequestLog = NullLLMRequestLog(),
 ) -> TranslationTask:
     # The translation task seeds the config and resolves the checkpoint itself
     config = load_config(experiment_name, environment)
@@ -310,6 +338,7 @@ def create_translation_task(
         model=create_model_with_mock_pretrained_model(config, model_provider_factory),
         environment=environment,
         completion_client_factory=completion_client_factory,
+        request_log=request_log,
     )
 
 

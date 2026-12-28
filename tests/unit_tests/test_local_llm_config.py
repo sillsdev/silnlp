@@ -1,20 +1,27 @@
 import json
 import logging
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from typing import List
 
 import pytest
+import torch
 from datasets import Dataset
 from jinja2.exceptions import UndefinedError
+from transformers import BatchEncoding
 
 from silnlp.common.environment import SilNlpEnv
+from silnlp.common.llm_request_log import LLMRequestLog
 from silnlp.nmt.config import CheckpointType
 from silnlp.nmt.config import Language
 from silnlp.nmt.config_utils import is_local_llm_config
 from silnlp.nmt.example_retrieval import Example, ExampleFormatterFactory
 from silnlp.nmt.llm_config import PromptBuilder, PromptMessages, PromptTemplate, PromptTemplateCollection
 from silnlp.nmt.local_llm_config import (
+    CausalLMProvider,
+    CausalLMProviderFactory,
     LocalLLMPromptMessages,
     LocalLLMPromptMessagesFactory,
     DataCollatorForCausalLM,
@@ -1093,3 +1100,118 @@ def test_check_example_corpora_passes_once_the_corpus_is_there(tmp_path):
     (tmp_path / "train.src.txt").write_text("the cat sat\n", encoding="utf-8")
     (tmp_path / "train.trg.txt").write_text("le chat\n", encoding="utf-8")
     _construct_llm_config(tmp_path, {"num_examples": 1}).check_example_corpora()
+
+
+class _ChatTokenizer:
+    chat_template = "some template"
+    pad_token_id = 0
+
+    def apply_chat_template(self, messages, add_generation_prompt, tokenize, return_dict):
+        return "".join(f"<{m['role']}>{m['content']}" for m in messages) + "<assistant>"
+
+    def __call__(self, prompts, return_tensors, padding, add_special_tokens) -> BatchEncoding:
+        return BatchEncoding({"input_ids": torch.zeros((len(prompts), 3), dtype=torch.long)})
+
+    def decode(self, token_ids, skip_special_tokens) -> str:
+        return f"translation {int(token_ids[0])}"
+
+
+class _ChatTokenizerConfig(LocalLLMConfig):
+    """Tokenizes without downloading the tokenizer of a real model."""
+
+    def get_hf_tokenizer(self):
+        return _ChatTokenizer()
+
+
+class _NumberingModel:
+    """Generates the sequences 1, 2, 3, ... in turn."""
+
+    device = torch.device("cpu")
+
+    def eval(self):
+        return self
+
+    def to(self, device):
+        return self
+
+    def generate(self, input_ids, num_return_sequences, **kwargs):
+        prompts = input_ids.repeat_interleave(num_return_sequences, dim=0)
+        new_tokens = torch.arange(1, len(prompts) + 1).unsqueeze(1)
+        return SimpleNamespace(sequences=torch.cat([prompts, new_tokens], dim=1))
+
+
+class _FailingModel(_NumberingModel):
+    def generate(self, input_ids, num_return_sequences, **kwargs):
+        raise RuntimeError("out of memory")
+
+
+class _FixedModelProvider(CausalLMProvider):
+    def __init__(self, model) -> None:
+        self._model = model
+
+    def create_model_for_training(self):
+        return self._model
+
+    def create_model_for_inference(self, checkpoint_path):
+        return self._model
+
+
+class _FixedModelProviderFactory(CausalLMProviderFactory):
+    def __init__(self, model) -> None:
+        self._model = model
+
+    def create(self, config, mixed_precision):
+        return _FixedModelProvider(self._model)
+
+
+def _translate_saving_prompts(tmp_path: Path, sources: List[str], model=None, **infer) -> str:
+    config = _ChatTokenizerConfig(
+        tmp_path,
+        {
+            "data": {"corpus_pairs": [], "lang_codes": {"en": "English", "es": "Spanish"}},
+            "model": "a-local-model",
+            "infer": infer,
+        },
+        SilNlpEnv.create_environment_with_mt_dir(tmp_path),
+    )
+    factory = _FixedModelProviderFactory(model if model is not None else _NumberingModel())
+    with LLMRequestLog.create(tmp_path, save_prompts=True, dry_run=False) as request_log:
+        local_model = config.create_model(pretrained_model_provider_factory=factory, request_log=request_log)
+        list(local_model.translate(sources, "en", "es", produce_multiple_translations=infer.get("num_drafts", 1) > 1))
+    return (tmp_path / "llm_prompts.txt").read_text(encoding="utf-8")
+
+
+def test_a_local_prompt_is_saved_as_its_chat_template_renders_it(tmp_path):
+    saved = _translate_saving_prompts(tmp_path, ["one"])
+
+    [prompt] = re.findall(r"^----- prompt -+\n(.*?)\n\n----- response", saved, re.MULTILINE | re.DOTALL)
+    assert "<user>" in prompt
+    assert "one" in prompt
+    assert prompt.endswith("<assistant>")
+
+
+def test_each_local_prompt_of_a_batch_is_saved_with_its_own_response(tmp_path):
+    saved = _translate_saving_prompts(tmp_path, ["one", "two"], infer_batch_size=2)
+
+    assert re.findall(r"^----- response -+\n(.*)$", saved, re.MULTILINE) == ["translation 1", "translation 2"]
+
+
+def test_a_local_prompt_is_saved_with_all_of_its_drafts(tmp_path):
+    saved = _translate_saving_prompts(tmp_path, ["one"], num_drafts=2, num_beams=2)
+
+    assert re.findall(r"^----- response \d of 2 -+\n(.*)$", saved, re.MULTILINE) == ["translation 1", "translation 2"]
+
+
+def test_a_local_prompt_is_labelled_as_translation_by_the_configured_model(tmp_path):
+    saved = _translate_saving_prompts(tmp_path, ["one"])
+
+    assert re.search(r"^Request type: +translation$", saved, re.MULTILINE)
+    assert re.search(r"^Model: +a-local-model$", saved, re.MULTILINE)
+
+
+def test_each_local_prompt_of_a_batch_that_fails_is_saved_with_the_error(tmp_path):
+    with pytest.raises(RuntimeError, match="out of memory"):
+        _translate_saving_prompts(tmp_path, ["one", "two"], _FailingModel(), infer_batch_size=2)
+
+    saved = (tmp_path / "llm_prompts.txt").read_text(encoding="utf-8")
+    assert saved.count("RuntimeError: out of memory") == 2

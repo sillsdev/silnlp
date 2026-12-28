@@ -7,6 +7,7 @@ from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef
 
 from ..common.corpus import load_corpus, write_corpus
 from ..common.context_verses import TrainingCorpus
+from ..common.llm_request_log import LLMRequestLog
 from ..common.posteditor import DraftPosteditor, OpenRouterClientFactory, PosteditConfig, PosteditorFactory
 from .config import Config
 from .postedit_experiment_data import PosteditExperimentData
@@ -22,11 +23,13 @@ class PredictionsPosteditor:
         tokenizer: Tokenizer,
         postedit_config: PosteditConfig,
         completion_client_factory: OpenRouterClientFactory,
+        request_log: LLMRequestLog,
     ) -> None:
         self._config = config
         self._tokenizer = tokenizer
         self._postedit_config = postedit_config
         self._completion_client_factory = completion_client_factory
+        self._request_log = request_log
 
     def postedited_file_name(self, predictions_file_name: str) -> str:
         # Inside the name rather than at its end, which holds the step and draft index
@@ -54,7 +57,7 @@ class PredictionsPosteditor:
         if len(unedited) == 0:
             return
         posteditor_factory = PosteditorFactory(
-            self._config.infer.get("posteditor") or {}, self._completion_client_factory
+            self._config.infer.get("posteditor") or {}, self._completion_client_factory, self._request_log
         )
         experiment_data = PosteditExperimentData(self._config)
         training_corpus = TrainingCorpus(experiment_data.load_training_rows())

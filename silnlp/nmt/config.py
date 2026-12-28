@@ -33,6 +33,7 @@ from ..common.corpus import (
     write_corpus,
 )
 from ..common.environment import SilNlpEnv
+from ..common.llm_request_log import LLMRequestLog
 from ..common.translation_data_structures import SentenceTranslationGroup
 from ..common.utils import NoiseMethod, Side, add_tags_to_dataframe, add_tags_to_sentence, set_seed
 from .alignment_scores import AlignmentScores
@@ -453,10 +454,15 @@ class Config(ABC):
 
     @abstractmethod
     def create_model(
-        self, mixed_precision: bool = True, num_devices: int = 1, clearml_queue: Optional[str] = None
+        self,
+        mixed_precision: bool = True,
+        num_devices: int = 1,
+        clearml_queue: Optional[str] = None,
+        *,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> NMTModel: ...
 
-    def create_dry_run_model(self) -> DryRunModel:
+    def create_dry_run_model(self, *, request_log: Optional[LLMRequestLog] = None) -> DryRunModel:
         raise ValueError(
             "A dry run estimates what the requests to a hosted LLM would cost, so it needs an experiment "
             "with model_type: remote_llm."

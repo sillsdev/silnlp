@@ -63,6 +63,7 @@ from transformers.utils.logging import tqdm
 
 from ..common.corpus import Term, count_lines, get_terms
 from ..common.environment import SilNlpEnv
+from ..common.llm_request_log import LLMRequestLog
 from ..common.translation_data_structures import DraftGroup, SentenceTranslation, SentenceTranslationGroup
 from ..common.translator import generate_confidence_files
 from ..common.utils import NoiseMethod, ReplaceRandomToken, Side, create_noise_methods, merge_dict
@@ -471,7 +472,10 @@ class Seq2SeqConfig(Config):
         num_devices: int = 1,
         clearml_queue: Optional[str] = None,
         pretrained_model_provider_factory: PreTrainedModelProviderFactory = FilePreTrainedModelProviderFactory(),
+        *,
+        request_log: Optional[LLMRequestLog] = None,
     ) -> NMTModel:
+        # request_log goes unused, because a sequence-to-sequence model is not prompted.
         return Seq2SeqNMTModel(self, mixed_precision, num_devices, clearml_queue, pretrained_model_provider_factory)
 
     def create_tokenizer(self) -> Tokenizer:

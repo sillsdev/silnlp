@@ -3,7 +3,7 @@ import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
+from typing import Iterator, List, Optional
 
 import numpy as np
 import pytest
@@ -700,6 +700,22 @@ def test_target_profile_tells_attested_text_from_an_aside():
 
 def test_target_profile_scores_text_too_short_for_a_trigram_as_unattested():
     assert TargetLanguageProfile(["sea la luz"]).resemblance("se") == 0.0
+
+
+def test_a_target_language_profile_reads_its_corpus_once_and_only_when_a_line_is_compared():
+    lines_read: List[str] = []
+
+    def read_corpus() -> Iterator[str]:
+        for line in ("sea la luz", "en el principio"):
+            lines_read.append(line)
+            yield line
+
+    profile = TargetLanguageProfile(read_corpus())
+    assert lines_read == []
+
+    assert profile.resemblance("la luz") == 1.0
+    assert profile.resemblance("principio") == 1.0
+    assert lines_read == ["sea la luz", "en el principio"]
 
 
 def test_translation_memory_finds_the_translation_of_an_identical_source():

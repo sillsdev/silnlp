@@ -460,16 +460,27 @@ class TargetLanguageProfile:
     """The character trigrams a target corpus attests, which tell its text from an aside in the same script."""
 
     def __init__(self, target_lines: Iterable[str]) -> None:
-        self._trigrams: Set[str] = set()
-        for line in target_lines:
-            self._trigrams.update(self._trigrams_of(line.strip()))
+        self._target_lines = target_lines
+        self._attested_trigrams: Optional[Set[str]] = None
+        # Replies are read on a thread pool.
+        self._lock = threading.Lock()
 
     def resemblance(self, line: str) -> float:
         """The fraction of the line's trigrams that the corpus attests."""
         trigrams = self._trigrams_of(line.strip())
         if len(trigrams) == 0:
             return 0.0
-        return sum(1 for trigram in trigrams if trigram in self._trigrams) / len(trigrams)
+        attested_trigrams = self._find_attested_trigrams()
+        return sum(1 for trigram in trigrams if trigram in attested_trigrams) / len(trigrams)
+
+    def _find_attested_trigrams(self) -> Set[str]:
+        """Not called until a line is compared, since reading a large corpus is slow and most runs compare none."""
+        with self._lock:
+            if self._attested_trigrams is None:
+                self._attested_trigrams = {
+                    trigram for line in self._target_lines for trigram in self._trigrams_of(line.strip())
+                }
+            return self._attested_trigrams
 
     def _trigrams_of(self, text: str) -> List[str]:
         return [text[i : i + 3] for i in range(len(text) - 2)]
