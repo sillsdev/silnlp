@@ -14,14 +14,20 @@ from scipy.stats import gmean
 
 from ..common.environment import SilNlpEnv
 from ..common.linear_regression import perform_enhanced_linear_regression
-from ..common.posteditor import MissingApiKeyError, OpenRouterClientFactory, PosteditConfig
+from ..common.posteditor import (
+    MissingApiKeyError,
+    OpenRouterClientFactory,
+    PosteditConfig,
+    PosteditUsageEstimatorFactory,
+)
 from ..common.translator import CONFIDENCE_SUFFIX, TestConfidenceFile
 from ..common.utils import get_git_revision_hash
 from .clearml_connection import TAGS_LIST, SILClearML
 from .config import CheckpointType, Config, NMTModel, find_all_checkpoints
 from .config_utils import load_config
+from .run_mode import DryRun, RealRun, RunMode
 from .postedit_experiment_data import PosteditExperimentData
-from .predictions_posteditor import PredictionsPosteditor
+from .predictions_posteditor import PlaceholderDraftReader, PredictionsFileReader, PredictionsPosteditor
 from .scoring_metrics import (
     CORPUS_SCORERS,
     SENTENCE_SCORERS,
@@ -435,8 +441,6 @@ def test_checkpoint(
             save_confidences,
             step if checkpoint_type is CheckpointType.OTHER else checkpoint_type,
         )
-    if not model.produces_translations():
-        return []
 
     if produce_multiple_translations:
         num_drafts = model.get_num_drafts()
@@ -461,6 +465,21 @@ def test_checkpoint(
     else:
         draft_indices = len(source_file_names) * [1]
 
+    pair_isos: List[Tuple[str, str]] = []
+    for features_file_name in source_file_names:
+        if features_file_name == "test.src.txt":
+            pair_isos.append((config.default_test_src_iso, config.default_test_trg_iso))
+        else:
+            parts = features_file_name.split(".")
+            pair_isos.append((parts[1], parts[2]))
+
+    if not model.produces_translations():
+        # Placeholder drafts are never scored, but an estimating posteditor can say what post-editing would cost
+        if predictions_posteditor is not None:
+            LOGGER.info(f"Post-editing {checkpoint_name}")
+            predictions_posteditor.postedit(translation_file_names, vref_file_names, pair_isos, books, force_infer)
+        return []
+
     confidence_files: List[Optional[TestConfidenceFile]] = [None] * len(translation_conf_file_names)
     if "confidence" in scorers:
         confidence_files = [TestConfidenceFile(config.exp_dir / name) for name in translation_conf_file_names]
@@ -478,17 +497,10 @@ def test_checkpoint(
                 )
                 confidence_files[i] = None
 
-    pair_isos: List[Tuple[str, str]] = []
-    for features_file_name in source_file_names:
-        if features_file_name == "test.src.txt":
-            pair_isos.append((config.default_test_src_iso, config.default_test_trg_iso))
-        else:
-            parts = features_file_name.split(".")
-            pair_isos.append((parts[1], parts[2]))
-
     num_raw_files = len(translation_file_names)
     options_labels = [""] * num_raw_files
     scoring_tokenizers: List[Tokenizer] = [tokenizer] * num_raw_files
+    postedited_raw_indices: List[int] = []
     if predictions_posteditor is not None:
         LOGGER.info(f"Post-editing {checkpoint_name}")
         random_state = random.getstate()
@@ -499,19 +511,29 @@ def test_checkpoint(
         else:
             # The raw drafts must be scored against the same randomly chosen references with or without postediting
             random.setstate(random_state)
-            vref_file_names *= 2
-            source_file_names *= 2
-            refs_patterns *= 2
-            draft_indices *= 2
-            pair_isos *= 2
-            translation_file_names += [predictions_posteditor.postedited_file_name(n) for n in translation_file_names]
-            translation_detok_file_names += [
-                predictions_posteditor.postedited_file_name(n) for n in translation_detok_file_names
+            # A dry run writes no postedits, but scores those an earlier run wrote, so the scores file keeps them
+            postedited_raw_indices = [
+                index
+                for index, file_name in enumerate(translation_file_names)
+                if predictions_posteditor.is_already_postedited(file_name)
             ]
-            confidence_files += [None] * num_raw_files
-            options_labels += [predictions_posteditor.options_label()] * num_raw_files
+            vref_file_names += [vref_file_names[index] for index in postedited_raw_indices]
+            source_file_names += [source_file_names[index] for index in postedited_raw_indices]
+            refs_patterns += [refs_patterns[index] for index in postedited_raw_indices]
+            draft_indices += [draft_indices[index] for index in postedited_raw_indices]
+            pair_isos += [pair_isos[index] for index in postedited_raw_indices]
+            translation_file_names += [
+                predictions_posteditor.postedited_file_name(translation_file_names[index])
+                for index in postedited_raw_indices
+            ]
+            translation_detok_file_names += [
+                predictions_posteditor.postedited_file_name(translation_detok_file_names[index])
+                for index in postedited_raw_indices
+            ]
+            confidence_files += [None] * len(postedited_raw_indices)
+            options_labels += [predictions_posteditor.options_label()] * len(postedited_raw_indices)
             # Postedited predictions are plain text, where raw predictions can be tokenized
-            scoring_tokenizers += [NullTokenizer()] * num_raw_files
+            scoring_tokenizers += [NullTokenizer()] * len(postedited_raw_indices)
 
     LOGGER.info(f"Scoring {checkpoint_name}")
     scores: List[PairScore] = []
@@ -547,7 +569,7 @@ def test_checkpoint(
         if file_index < num_raw_files:
             random_states.append(random.getstate())
         else:
-            random.setstate(random_states[file_index - num_raw_files])
+            random.setstate(random_states[postedited_raw_indices[file_index - num_raw_files]])
         split_by_pair = features_file_name != "test.src.txt"
 
         linregress_file_name = get_linregress_file_name(
@@ -649,7 +671,7 @@ def test(
     clearml_queue: Optional[str] = None,
     model: Optional[NMTModel] = None,
     postedit_config: PosteditConfig = PosteditConfig({}),
-    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None),
+    run_mode: RunMode = RealRun(OpenRouterClientFactory(None)),
 ):
     if not any(config.exp_dir.glob("test*.src.txt")):
         LOGGER.info("No test dataset.")
@@ -667,14 +689,17 @@ def test(
 
     tokenizer = config.create_tokenizer()
     if model is None:
-        model = config.create_model(clearml_queue=clearml_queue)
+        model = run_mode.create_model(config, clearml_queue=clearml_queue)
     if force_infer:
         model.discard_saved_inference()
     predictions_posteditor: Optional[PredictionsPosteditor] = None
     if postedit_config.is_posteditor_required():
         if PosteditExperimentData(config).is_supported():
+            draft_reader = (
+                PredictionsFileReader(tokenizer) if model.produces_translations() else PlaceholderDraftReader()
+            )
             predictions_posteditor = PredictionsPosteditor(
-                config, tokenizer, postedit_config, completion_client_factory
+                config, draft_reader, postedit_config, run_mode.segment_posteditor_factory()
             )
         else:
             LOGGER.warning(
@@ -890,8 +915,8 @@ def main() -> None:
         "--dry-run",
         default=False,
         action="store_true",
-        help="For a remote LLM experiment, build every request and log the tokens and cost it would take, "
-        + "without sending it, writing predictions or scoring.",
+        help="Build every request to a hosted LLM, for a remote LLM experiment or for post-editing, and log the "
+        + "tokens and cost it would take, without sending it, writing its output or scoring.",
     )
     args = parser.parse_args()
     experiment = args.experiment
@@ -911,7 +936,12 @@ def main() -> None:
         books = args.books
 
     config = load_config(experiment, environment)
-    dry_run_model = config.create_dry_run_model() if args.dry_run else None
+    postedit_config = PosteditConfig({"passage_consistency": args.passage_consistency})
+    run_mode: RunMode
+    if args.dry_run:
+        run_mode = DryRun(PosteditUsageEstimatorFactory(), postedit_config.is_posteditor_required())
+    else:
+        run_mode = RealRun(OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")))
 
     test(
         config=config,
@@ -928,12 +958,10 @@ def main() -> None:
         produce_multiple_translations=args.multiple_translations,
         save_confidences=args.save_confidences,
         clearml_queue=args.clearml_queue,
-        model=dry_run_model,
-        postedit_config=PosteditConfig({"passage_consistency": args.passage_consistency}),
-        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+        postedit_config=postedit_config,
+        run_mode=run_mode,
     )
-    if dry_run_model is not None:
-        dry_run_model.report_estimate()
+    run_mode.finish()
 
 
 if __name__ == "__main__":

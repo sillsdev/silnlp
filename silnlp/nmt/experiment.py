@@ -8,12 +8,22 @@ import yaml
 
 from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
-from ..common.posteditor import OpenRouterClientFactory, PosteditConfig
+from ..common.posteditor import OpenRouterClientFactory, PosteditConfig, PosteditUsageEstimatorFactory
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
-from .config import Config, DryRunModel, NMTModel
+from .config import Config, NMTModel
+from .run_mode import DryRun, RealRun, RunMode
 from .test import SUPPORTED_SCORERS, test
 from .translate import TranslationTask
+
+
+class TranslateConfigFile:
+    def __init__(self, exp_dir: Path) -> None:
+        self._path = exp_dir / "translate_config.yml"
+
+    def load(self) -> dict:
+        with self._path.open("r", encoding="utf-8") as file:
+            return yaml.safe_load(file)
 
 
 @dataclass
@@ -40,7 +50,7 @@ class SILExperiment:
     force_infer: bool = False
     test_all_checkpoints: bool = False
     test_passage_consistency: bool = False
-    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
+    run_mode: RunMode = RealRun(OpenRouterClientFactory(None))
 
     def __post_init__(self):
         self.rev_hash = get_git_revision_hash()
@@ -90,12 +100,11 @@ class SILExperiment:
             clearml_queue=self.clearml_queue,
             force_infer=self.force_infer,
             postedit_config=PosteditConfig({"passage_consistency": self.test_passage_consistency}),
-            completion_client_factory=self.completion_client_factory,
+            run_mode=self.run_mode,
         )
 
     def translate(self):
-        with (self.config.exp_dir / "translate_config.yml").open("r", encoding="utf-8") as file:
-            translate_configs = yaml.safe_load(file)
+        translate_configs = TranslateConfigFile(self.config.exp_dir).load()
 
         if self.force_infer:
             self.model.discard_saved_inference()
@@ -123,7 +132,7 @@ class SILExperiment:
                 commit=self.commit,
                 model=self.model,
                 environment=self.environment,
-                completion_client_factory=self.completion_client_factory,
+                run_mode=self.run_mode,
             )
 
             if "tags" in translate_config and isinstance(translate_config["tags"], list):
@@ -233,8 +242,10 @@ def main() -> None:
         "--dry-run",
         default=False,
         action="store_true",
-        help="Only for remote LLM: run every step but instead of sending queries, "
-        "estimate the number of tokens and cost",
+        help="Run every step, but estimate the tokens and cost of each request to a hosted LLM, for a remote LLM "
+        "experiment or for post-editing, instead of sending it or writing its output. With --train, a model that is "
+        "fine-tuned, such as NLLB, still trains for real, since post-editing needs its drafts; a remote LLM has no "
+        "training to run",
     )
     parser.add_argument("--mt-dir", default=None, type=str, help="The machine translation directory.")
     parser.add_argument(
@@ -287,16 +298,24 @@ def main() -> None:
         tag=args.clearml_tag,
         environment=environment,
     )
-    dry_run_model: Optional[DryRunModel] = None
+
+    run_mode: RunMode
     if args.dry_run:
-        dry_run_model = clearml.config.create_dry_run_model()
-        model: NMTModel = dry_run_model
-    else:
-        model = clearml.config.create_model(
-            mixed_precision=not args.disable_mixed_precision,
-            num_devices=args.num_devices,
-            clearml_queue=args.clearml_queue,
+        postediting = (args.test and args.test_passage_consistency) or (
+            args.translate
+            and DraftOptions.from_translate_config(
+                TranslateConfigFile(clearml.config.exp_dir).load(), environment
+            ).is_posteditor_required()
         )
+        run_mode = DryRun(PosteditUsageEstimatorFactory(), postediting)
+    else:
+        run_mode = RealRun(OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")))
+    model = run_mode.create_model(
+        clearml.config,
+        mixed_precision=not args.disable_mixed_precision,
+        num_devices=args.num_devices,
+        clearml_queue=args.clearml_queue,
+    )
 
     exp = SILExperiment(
         name=clearml.name,
@@ -321,14 +340,13 @@ def main() -> None:
         force_infer=args.force_infer,
         test_all_checkpoints=args.test_all_checkpoints,
         test_passage_consistency=args.test_passage_consistency,
-        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+        run_mode=run_mode,
     )
 
     if args.train and not args.save_checkpoints:
         environment.delete_path_on_exit(environment.get_mt_exp_dir(args.experiment) / "run")
     exp.run()
-    if dry_run_model is not None:
-        dry_run_model.report_estimate()
+    run_mode.finish()
 
 
 if __name__ == "__main__":

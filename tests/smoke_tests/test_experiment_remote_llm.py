@@ -5,7 +5,9 @@ from silnlp.common.environment import SilNlpEnv
 from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.experiment import SILExperiment
 from silnlp.nmt.remote_llm_config import RemoteLLMConfig
+from silnlp.nmt.run_mode import DryRun
 from tests.smoke_tests.mock_completion_client import CompletionStats, MockCompletionClientFactory
+from tests.smoke_tests.mock_llm_completion_client import MockPosteditUsageEstimatorFactory
 from tests.utils.nmt_test_utils import (
     PIPELINE_OUTPUT_PATTERNS,
     count_lines,
@@ -92,5 +94,36 @@ def test_a_dry_run_of_the_remote_llm_pipeline_sends_and_writes_nothing():
     assert list(exp_dir.glob("scores-*")) == []
     assert list(exp_dir.glob("remote_llm_replies*")) == []
     assert not (exp_dir / "infer").exists()
+
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+
+
+def test_a_dry_run_of_the_remote_llm_pipeline_estimates_postediting_its_test_drafts(caplog):
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)
+    completion_client_factory = MockCompletionClientFactory()
+    run_mode = DryRun(MockPosteditUsageEstimatorFactory(), can_postedit=True)
+    config = load_config(EXPERIMENT_NAME, environment)
+    assert isinstance(config, RemoteLLMConfig)
+    experiment = SILExperiment(
+        name=EXPERIMENT_NAME,
+        config=config,
+        model=config.create_dry_run_model(completion_client_factory=completion_client_factory),
+        environment=environment,
+        run_prep=True,
+        run_train=True,
+        run_test=True,
+        test_passage_consistency=True,
+        run_mode=run_mode,
+    )
+
+    with caplog.at_level("INFO"):
+        experiment.run()
+        run_mode.finish()
+
+    assert "Dry run: post-editing with" in caplog.text
+    assert completion_client_factory.stats.num_requests == 0
+    assert list(exp_dir.glob("test.trg-predictions*")) == []
 
     delete_generated_paths(exp_dir, PIPELINE_OUTPUT_PATTERNS)

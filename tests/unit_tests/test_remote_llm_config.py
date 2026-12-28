@@ -2,7 +2,6 @@ import json
 import math
 import re
 import time
-from dataclasses import replace
 from email.utils import formatdate
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -12,13 +11,14 @@ import pytest
 import yaml
 
 import silnlp.nmt.test as test_step
-from silnlp.common.draft_options import DraftOptions, DraftVariant
 from silnlp.common.environment import SilNlpEnv
-from silnlp.nmt.config import Language
+from silnlp.common.posteditor import PosteditUsageEstimatorFactory
+from silnlp.nmt.config import DryRunModel, Language
 from silnlp.nmt.config_utils import is_local_llm_config, is_remote_llm_config, load_config
 from silnlp.nmt.example_retrieval import Example, LengthRatio, TargetLanguageProfile
 from silnlp.nmt.hosted_model_profile import HostedModelProfileCatalog
-from silnlp.nmt.llm_usage import RequestUsage, RunUsage
+from silnlp.nmt.litellm_loader import LiteLLMLoader
+from silnlp.nmt.llm_usage import RequestUsage, RunUsage, UsageTotal
 from silnlp.nmt.model_tokenizer import ModelTokenizer
 from silnlp.nmt.openrouter_models import OpenRouterModelList
 from silnlp.nmt.prompt_caching import (
@@ -45,7 +45,6 @@ from silnlp.nmt.remote_llm_config import (
     DryRunRemoteLLMModel,
     LiteLLMCompletionClient,
     LiteLLMCompletionClientFactory,
-    LiteLLMLoader,
     LiteLLMModelName,
     LiteLLMResponse,
     OpenRouterCompletionClient,
@@ -60,11 +59,12 @@ from silnlp.nmt.remote_llm_config import (
     TokenLogprob,
     TranslationLabelRemover,
 )
+from silnlp.nmt.run_mode import DryRun
 from silnlp.nmt.token_counter import TokenCounter
-from silnlp.nmt.translate import DryRunTranslator, TranslationTask
-
+from silnlp.nmt.translate import RunFinishingTranslator, TranslationTask
+from silnlp.nmt.usage_summary_table import UsageSummaryTable
 from silnlp.nmt.usage_estimate import LiteLLMPriceList, PriceList, RequestCostEstimator, RequestEstimate, UsageEstimator
-from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
+from tests.utils.usage_summary_test_utils import logged_estimates, summary_table_rows
 
 EN = Language("en", "English")
 ES = Language("es", "Spanish")
@@ -215,6 +215,10 @@ def test_single_reply_reader_of_an_empty_reply_is_empty(spanish_reader: SingleRe
 
 
 def make_config(exp_dir: Path, **overrides) -> RemoteLLMConfig:
+    return RemoteLLMConfig(exp_dir, config_settings(**overrides), Mock())
+
+
+def config_settings(**overrides) -> dict:
     config: dict = {
         "model_type": "remote_llm",
         "model": "gpt-4o",
@@ -230,7 +234,7 @@ def make_config(exp_dir: Path, **overrides) -> RemoteLLMConfig:
     config.setdefault("infer", {}).setdefault("prompt", {}).setdefault("num_examples", 10)
     # One request per segment, which most of these tests count on.
     config["infer"].setdefault("infer_batch_size", 1)
-    return RemoteLLMConfig(exp_dir, config, Mock())
+    return config
 
 
 def test_model_defaults_to_gpt_6_1_sol_on_openrouter(tmp_path: Path):
@@ -2808,17 +2812,9 @@ def dollars_in(text: str) -> List[float]:
     return [float(amount) for amount in re.findall(r"\$(\d+\.\d{4})", text)]
 
 
-def estimates_logged(caplog) -> List[str]:
-    return [record.getMessage() for record in caplog.records if "would take" in record.getMessage()]
-
-
 def estimate_rows(caplog) -> Dict[str, Tuple[str, str]]:
-    [estimate] = estimates_logged(caplog)
-    rows = {}
-    for line in estimate.splitlines()[1:]:
-        label, value, *note = re.split(r"\s{2,}", line.strip(), maxsplit=2)
-        rows[label] = (value, note[0] if note else "")
-    return rows
+    [estimate] = logged_estimates(caplog)
+    return summary_table_rows(estimate)
 
 
 def test_a_dry_run_sends_no_request(tmp_path: Path):
@@ -2934,7 +2930,7 @@ def test_a_dry_run_reports_what_caching_the_shared_system_message_would_save(tmp
         list(model.translate(["one", "two"], "en", "es"))
         model.report_estimate()
 
-    [estimate] = estimates_logged(caplog)
+    [estimate] = logged_estimates(caplog)
     uncached, cached = dollars_in(estimate)
     assert system_message_words >= 1024
     # The second request reads the system message from the cache at a tenth of the price.
@@ -2979,7 +2975,7 @@ def test_a_dry_run_counts_on_the_cache_only_after_the_requests_sent_together(tmp
         list(model.translate(["one", "two", "three"], "en", "es"))
         model.report_estimate()
 
-    [estimate] = estimates_logged(caplog)
+    [estimate] = logged_estimates(caplog)
     uncached, cached = dollars_in(estimate)
     # Only the third request comes after one that has cached the system message.
     assert uncached - cached == pytest.approx(system_message_words * 0.0009, abs=0.0002)
@@ -3075,7 +3071,7 @@ def test_a_dry_run_logs_its_whole_estimate_as_one_table_naming_the_model(tmp_pat
         list(model.translate(["one"], "en", "es"))
         model.report_estimate()
 
-    [estimate] = estimates_logged(caplog)
+    [estimate] = logged_estimates(caplog)
     assert estimate.splitlines()[0] == "Dry run: a real run with gpt-4o would take"
     assert list(estimate_rows(caplog)) == [
         "Requests",
@@ -3093,7 +3089,7 @@ def test_a_dry_run_logs_no_estimate_until_asked_for_its_total(tmp_path: Path, ca
     with caplog.at_level("INFO"):
         list(model.translate(["one"], "en", "es"))
 
-    assert estimates_logged(caplog) == []
+    assert logged_estimates(caplog) == []
 
 
 def test_a_dry_runs_total_covers_every_translation_in_one_estimate(tmp_path: Path, caplog):
@@ -3118,7 +3114,7 @@ def test_a_dry_run_of_several_test_files_reports_one_total(tmp_path: Path, caplo
         )
         model.report_estimate()
 
-    assert len(estimates_logged(caplog)) == 1
+    assert len(logged_estimates(caplog)) == 1
 
 
 def test_a_dry_run_that_translates_nothing_reports_that_a_real_run_would_send_nothing(tmp_path: Path, caplog):
@@ -3446,27 +3442,57 @@ def write_experiment(mt_experiments_dir: Path) -> Path:
     return exp_dir
 
 
-def test_a_dry_run_translator_reports_the_estimate_once_its_translating_is_done(tmp_path: Path, caplog):
-    model, _ = make_dry_run_model(tmp_path)
+def test_a_dry_run_reports_its_estimate_once_its_translating_is_done(tmp_path: Path, caplog):
+    dry_run = DryRun(PosteditUsageEstimatorFactory(), can_postedit=False)
+    model = dry_run.create_model(ScriptedDryRunConfig(tmp_path))
 
     with caplog.at_level("INFO"):
-        with DryRunTranslator(model, "last", Mock()) as translator:
+        with RunFinishingTranslator(model, "last", Mock(), dry_run) as translator:
             list(translator.translate(["one"], "en", "es"))
             list(translator.translate(["two"], "en", "es"))
-            assert estimates_logged(caplog) == []
+            assert logged_estimates(caplog) == []
 
     assert estimate_rows(caplog)["Requests"] == ("2", "")
 
 
-def test_a_dry_run_translator_whose_translating_fails_reports_no_estimate(tmp_path: Path, caplog):
-    model, _ = make_dry_run_model(tmp_path)
+def test_a_dry_run_whose_translating_fails_reports_no_estimate(tmp_path: Path, caplog):
+    dry_run = DryRun(PosteditUsageEstimatorFactory(), can_postedit=False)
+    model = dry_run.create_model(ScriptedDryRunConfig(tmp_path))
 
     with caplog.at_level("INFO"), pytest.raises(RuntimeError, match="the source could not be read"):
-        with DryRunTranslator(model, "last", Mock()) as translator:
+        with RunFinishingTranslator(model, "last", Mock(), dry_run) as translator:
             list(translator.translate(["one"], "en", "es"))
             raise RuntimeError("the source could not be read")
 
-    assert estimates_logged(caplog) == []
+    assert logged_estimates(caplog) == []
+
+
+def test_a_dry_run_model_adds_the_usage_it_reports_to_a_total(tmp_path: Path, caplog):
+    model, _ = make_dry_run_model(tmp_path)
+    with caplog.at_level("INFO"):
+        list(model.translate(["one"], "en", "es"))
+        model.report_estimate()
+    total = UsageTotal()
+    table = UsageSummaryTable("Total")
+
+    model.add_usage_to(total)
+    total.add_rows_to(table)
+
+    reported = estimate_rows(caplog)
+    totalled = dict(re.split(r"\s{2,}", line.strip(), maxsplit=1) for line in table.render().splitlines()[1:])
+    for label in ("Requests", "Prompt tokens", "Completion tokens"):
+        assert totalled[label] == reported[label][0]
+
+
+class ScriptedDryRunConfig(RemoteLLMConfig):
+    """Builds its dry-run model on a scripted client, so that a dry run started from it needs no provider."""
+
+    def __init__(self, exp_dir: Path) -> None:
+        write_training_corpus(exp_dir)
+        super().__init__(exp_dir, config_settings(), Mock())
+
+    def create_dry_run_model(self, completion_client_factory: Optional[CompletionClientFactory] = None) -> DryRunModel:
+        return super().create_dry_run_model(ScriptedClientFactory(ScriptedClient(lambda messages: "hola")))
 
 
 def dry_run_translation_task(mt_experiments_dir: Path, client: ScriptedClient) -> TranslationTask:
@@ -3498,27 +3524,6 @@ def test_a_dry_run_translation_of_a_usfm_file_writes_nothing(tmp_path: Path):
     assert not (exp_dir / "out.SFM").exists()
     assert not (exp_dir / "out.txt").exists()
     assert client.calls == []
-
-
-def test_a_dry_run_translation_with_postediting_makes_no_postedit_requests(tmp_path: Path):
-    exp_dir = write_experiment(tmp_path)
-    (exp_dir / "source.SFM").write_text("\\id MAT\n\\c 1\n\\v 1 one\n\\v 2 two\n", encoding="utf-8")
-    client = ScriptedClient(lambda messages: "hola")
-    postedit_client = MockLlmCompletionClient()
-    translation_task = replace(
-        dry_run_translation_task(tmp_path, client),
-        completion_client_factory=MockOpenRouterClientFactory(postedit_client),
-    )
-    environment = SilNlpEnv.create_environment_with_mt_experiments_dir(tmp_path)
-    passage_consistency = {"passage_consistency": True}
-
-    translation_task.translate_files(
-        "source.SFM", "out.SFM", "en", "es", draft_options=DraftOptions([passage_consistency], environment)
-    )
-
-    postedit_suffix = DraftVariant.from_options(passage_consistency, environment).get_draft_suffix()
-    assert not (exp_dir / f"out{postedit_suffix}.SFM").exists()
-    assert postedit_client.requests == []
 
 
 def test_a_dry_run_translation_of_a_docx_file_writes_nothing(tmp_path: Path):
@@ -3558,7 +3563,7 @@ def test_a_translation_task_given_a_dry_run_model_leaves_reporting_its_estimate_
             "source.txt", None, "en", "es"
         )
 
-    assert estimates_logged(caplog) == []
+    assert logged_estimates(caplog) == []
 
 
 def test_a_dry_run_translation_does_not_estimate_quality(tmp_path: Path):

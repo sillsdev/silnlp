@@ -3,6 +3,9 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 from machine.scripture import ORIGINAL_VERSIFICATION, VerseRef, Versification
 from machine.translation.llm import ContextVerse, Example
 
+from ..nmt import example_retrieval
+from ..nmt.token_counter import TokenCounter
+
 
 class VerseRow(NamedTuple):
     verse_ref: VerseRef
@@ -22,6 +25,10 @@ class TrainingCorpus:
 
     def examples(self) -> List[Example]:
         return [Example(row.source, row.target) for row in self._rows if row.source and row.target]
+
+    def create_length_ratio(self, token_counter: TokenCounter) -> example_retrieval.LengthRatio:
+        examples = [example_retrieval.Example(example.source, example.target) for example in self.examples()]
+        return example_retrieval.LengthRatio(examples, token_counter)
 
     def target_of(self, verse_ref: VerseRef) -> str:
         # Training vrefs are in the original versification, which the text being post-edited may not be in

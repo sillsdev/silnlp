@@ -64,7 +64,8 @@ from .llm_config import (
     PromptTemplateCollection,
 )
 from .hosted_model_profile import HostedModelProfile, HostedModelProfileCatalog
-from .llm_usage import RequestUsage, RunUsage
+from .litellm_loader import LiteLLMLoader
+from .llm_usage import RequestUsage, RunUsage, UsageTotal
 from .openrouter_models import OpenRouterListing, OpenRouterListings, OpenRouterModelList
 from .prompt_caching import PromptCachingPolicy
 from .reasoning_estimate import LiteLLMReasoningEstimator
@@ -275,21 +276,6 @@ class CompletionClient(TokenCounter):
 
     def count_tokens(self, text: str) -> Optional[int]:
         return None
-
-
-class LiteLLMLoader:
-    def load(self) -> Any:
-        # Deferred import, because the import is slow and the package is optional.
-        try:
-            import litellm
-        except ImportError as e:
-            raise ImportError(
-                "Remote LLM experiments require the 'litellm' package, which is part of the "
-                "'llm' extra. Install it with `uv sync --extra llm`."
-            ) from e
-        # Its feedback banner, printed on every failure, buries the warnings that say what failed.
-        litellm.suppress_debug_info = True
-        return litellm
 
 
 class LiteLLMModelName:
@@ -1626,6 +1612,9 @@ class DryRunRemoteLLMModel(RemoteLLMModel, DryRunModel):
         run_usage: RunUsage,
     ) -> None:
         self._run_usage.include(run_usage)
+
+    def add_usage_to(self, total: UsageTotal) -> None:
+        self._run_usage.add_usage_to(total)
 
     def report_estimate(self) -> None:
         table = UsageSummaryTable(f"Dry run: a real run with {self._config.model} would take")

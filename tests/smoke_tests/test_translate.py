@@ -13,8 +13,13 @@ from silnlp.common.posteditor import OpenRouterClientFactory
 from silnlp.common.postprocessor import PostprocessConfig, PostprocessHandler
 from silnlp.nmt.config_utils import load_config
 from silnlp.nmt.postprocess import DraftMetadata, postprocess_draft
+from silnlp.nmt.run_mode import DryRun, RealRun, RunMode
 from silnlp.nmt.translate import TranslationTask
-from tests.smoke_tests.mock_llm_completion_client import MockLlmCompletionClient, MockOpenRouterClientFactory
+from tests.smoke_tests.mock_llm_completion_client import (
+    MockLlmCompletionClient,
+    MockOpenRouterClientFactory,
+    MockPosteditUsageEstimatorFactory,
+)
 from tests.smoke_tests.mock_pretrained_model import (
     FixedTranslationPreTrainedModelProviderFactory,
     mock_sequence_log_prob,
@@ -139,7 +144,10 @@ def test_each_option_is_written_as_its_own_draft():
     model_provider_factory = FixedTranslationPreTrainedModelProviderFactory()
     client = MockLlmCompletionClient()
     translation_task = create_translation_task(
-        EXPERIMENT_NAME, environment, model_provider_factory, MockOpenRouterClientFactory(client)
+        EXPERIMENT_NAME,
+        environment,
+        model_provider_factory,
+        RealRun(MockOpenRouterClientFactory(client)),
     )
     place = {"paragraph_behavior": "place"}
     passage_consistency = {"passage_consistency": True}
@@ -188,6 +196,32 @@ def test_each_option_is_written_as_its_own_draft():
     delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
 
 
+def test_a_dry_run_of_postediting_writes_only_the_raw_draft(caplog):
+    environment = set_up_environment()
+    exp_dir = environment.get_mt_exp_dir(EXPERIMENT_NAME)
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+    run_mode = DryRun(MockPosteditUsageEstimatorFactory(), can_postedit=True)
+    translation_task = create_translation_task(
+        EXPERIMENT_NAME, environment, FixedTranslationPreTrainedModelProviderFactory(), run_mode
+    )
+
+    with caplog.at_level("INFO"):
+        translation_task.translate_files(
+            src=SOURCE_USFM_FILE_NAME,
+            trg=None,
+            src_iso=None,
+            trg_iso=None,
+            draft_options=DraftOptions([{"passage_consistency": True}], environment),
+        )
+        run_mode.finish()
+
+    draft_path = get_infer_dir(exp_dir) / SOURCE_USFM_FILE_NAME
+    assert [path.name for path in draft_path.parent.glob("*.SFM")] == [draft_path.name]
+    assert "Dry run: post-editing with" in caplog.text
+
+    delete_generated_paths(exp_dir, TRANSLATE_OUTPUT_PATTERNS)
+
+
 def test_posteditor_settings_are_read_from_the_infer_section(tmp_path: Path):
     environment = SilNlpEnv.create_environment_with_mt_experiments_dir(tmp_path)
     # A copy, so that changing its config.yml leaves the shared experiment untouched
@@ -201,7 +235,7 @@ def test_posteditor_settings_are_read_from_the_infer_section(tmp_path: Path):
         EXPERIMENT_NAME,
         environment,
         FixedTranslationPreTrainedModelProviderFactory(),
-        MockOpenRouterClientFactory(client),
+        RealRun(MockOpenRouterClientFactory(client)),
     )
 
     translation_task.translate_files(
@@ -300,7 +334,7 @@ def create_translation_task(
     experiment_name: str,
     environment: SilNlpEnv,
     model_provider_factory: FixedTranslationPreTrainedModelProviderFactory,
-    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(api_key=None),
+    run_mode: RunMode = RealRun(OpenRouterClientFactory(api_key=None)),
 ) -> TranslationTask:
     # The translation task seeds the config and resolves the checkpoint itself
     config = load_config(experiment_name, environment)
@@ -309,7 +343,7 @@ def create_translation_task(
         checkpoint="last",
         model=create_model_with_mock_pretrained_model(config, model_provider_factory),
         environment=environment,
-        completion_client_factory=completion_client_factory,
+        run_mode=run_mode,
     )
 
 

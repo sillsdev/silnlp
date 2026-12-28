@@ -14,14 +14,21 @@ from ..common.draft_options import DraftOptions
 from ..common.environment import SilNlpEnv
 from ..common.paratext import book_file_name_digits, get_iso
 from ..common.context_verses import TrainingCorpus
-from ..common.posteditor import DraftPosteditor, MissingApiKeyError, OpenRouterClientFactory, PosteditorFactory
+from ..common.posteditor import (
+    DraftPosteditor,
+    DraftPosteditorFactory,
+    MissingApiKeyError,
+    OpenRouterClientFactory,
+    PosteditUsageEstimatorFactory,
+)
 from ..common.translation_data_structures import SentenceTranslationGroup
 from ..common.translator import CONFIDENCE_SUFFIX, Translator
 from ..common.utils import get_git_revision_hash, show_attrs
 from .clearml_connection import TAGS_LIST, SILClearML
-from .config import CheckpointType, Config, DryRunModel, NMTModel
+from .config import CheckpointType, Config, NMTModel
 from .postedit_experiment_data import PosteditExperimentData
 from .quality_estimation import estimate_quality
+from .run_mode import DryRun, RealRun, RunMode
 
 LOGGER = logging.getLogger((__package__ or "") + ".translate")
 
@@ -88,17 +95,18 @@ class NMTTranslator(Translator):
         self._model.clear_cache()
 
 
-class DryRunTranslator(NMTTranslator):
-    """Logs the estimate once its translating is done, for a task that ran its own dry run."""
+class RunFinishingTranslator(NMTTranslator):
+    """Finishes the run once its translating is done, for a task that is a whole run rather than one step of one."""
 
     def __init__(
         self,
-        model: DryRunModel,
+        model: NMTModel,
         checkpoint: Union[CheckpointType, str, int],
         environment: SilNlpEnv,
+        run_mode: RunMode,
     ) -> None:
         super().__init__(model, checkpoint, environment)
-        self._dry_run_model = model
+        self._run_mode = run_mode
 
     def __exit__(
         self, exc_type, exc_value, traceback  # pyright: ignore[reportUnknownParameterType, reportMissingParameterType]
@@ -106,7 +114,7 @@ class DryRunTranslator(NMTTranslator):
         super().__exit__(exc_type, exc_value, traceback)
         # A failed run's partial estimate would understate what the whole run would take.
         if exc_type is None:
-            self._dry_run_model.report_estimate()
+            self._run_mode.finish()
 
 
 @dataclass
@@ -118,8 +126,7 @@ class TranslationTask:
     clearml_tag: Optional[str] = None
     model: Optional[NMTModel] = None
     environment: SilNlpEnv = SilNlpEnv.create_standard_environment()
-    dry_run: bool = False
-    completion_client_factory: OpenRouterClientFactory = OpenRouterClientFactory(None)
+    run_mode: RunMode = RealRun(OpenRouterClientFactory(None))
 
     def translate_books(
         self,
@@ -180,7 +187,6 @@ class TranslationTask:
             posteditor = self._create_posteditor(
                 stack,
                 config,
-                translator,
                 draft_options,
                 get_iso(src_project_dir),
                 trg_iso,
@@ -317,7 +323,6 @@ class TranslationTask:
                         posteditor = self._create_posteditor(
                             stack,
                             config,
-                            translator,
                             draft_options,
                             src_iso,
                             trg_iso,
@@ -352,22 +357,21 @@ class TranslationTask:
         self,
         stack: ExitStack,
         config: Config,
-        translator: Translator,
         draft_options: Optional[DraftOptions],
         src_iso: str,
         trg_iso: str,
     ) -> Optional[DraftPosteditor]:
-        if (
-            draft_options is None
-            or not draft_options.is_posteditor_required()
-            or not translator.produces_translations()
-        ):
+        if draft_options is None or not draft_options.is_posteditor_required():
             return None
-        posteditor_factory = PosteditorFactory(config.infer.get("posteditor") or {}, self.completion_client_factory)
+        draft_posteditor_factory = DraftPosteditorFactory(
+            config.infer.get("posteditor") or {}, self.run_mode.segment_posteditor_factory()
+        )
         training_corpus = TrainingCorpus(PosteditExperimentData(config).load_training_rows())
         try:
             # Only the text being translated supplies the verses around a verse, as other source text may differ
-            return stack.enter_context(posteditor_factory.create_posteditor(src_iso, trg_iso, training_corpus, []))
+            return stack.enter_context(
+                draft_posteditor_factory.create_posteditor(src_iso, trg_iso, training_corpus, [])
+            )
         except MissingApiKeyError as error:
             LOGGER.warning(f"Skipping post-editing: {error}")
             return None
@@ -386,17 +390,13 @@ class TranslationTask:
 
         clearml.config.set_seed()
 
-        # A model passed in belongs to a larger run, which reports any estimate itself.
+        # A model passed in belongs to a larger run, which finishes the run itself.
         if self.model is not None:
             model = self.model
             translator = NMTTranslator(model, self.checkpoint, self.environment)
-        elif self.dry_run:
-            dry_run_model = clearml.config.create_dry_run_model()
-            model = dry_run_model
-            translator = DryRunTranslator(dry_run_model, self.checkpoint, self.environment)
         else:
-            model = clearml.config.create_model()
-            translator = NMTTranslator(model, self.checkpoint, self.environment)
+            model = self.run_mode.create_model(clearml.config)
+            translator = RunFinishingTranslator(model, self.checkpoint, self.environment, self.run_mode)
         if clearml.config.model_dir.exists():
             _, step = model.get_checkpoint_path(self.checkpoint)
             step_str = "avg" if step == -1 else str(step)
@@ -546,8 +546,8 @@ def main() -> None:
         "--dry-run",
         default=False,
         action="store_true",
-        help="For a remote LLM experiment, build every request and log the tokens and cost it would take, "
-        + "without sending it or writing any translations.",
+        help="Build every request to a hosted LLM, for a remote LLM experiment or for post-editing, and log the "
+        + "tokens and cost it would take, without sending it or writing its output.",
     )
     parser.add_argument(
         "--debug",
@@ -577,6 +577,13 @@ def main() -> None:
 
     get_git_revision_hash()
 
+    draft_options = DraftOptions([vars(args)], environment)
+    run_mode: RunMode
+    if args.dry_run:
+        run_mode = DryRun(PosteditUsageEstimatorFactory(), draft_options.is_posteditor_required())
+    else:
+        run_mode = RealRun(OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")))
+
     checkpoint: str = args.checkpoint or "last"
     translator = TranslationTask(
         name=args.experiment,
@@ -585,11 +592,8 @@ def main() -> None:
         commit=args.commit,
         clearml_tag=args.clearml_tag,
         environment=environment,
-        dry_run=args.dry_run,
-        completion_client_factory=OpenRouterClientFactory(os.environ.get("OPENROUTER_API_KEY")),
+        run_mode=run_mode,
     )
-
-    draft_options = DraftOptions([vars(args)], environment)
 
     if len(args.books) > 0:
         if args.debug:

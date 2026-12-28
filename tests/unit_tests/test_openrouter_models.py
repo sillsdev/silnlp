@@ -206,3 +206,13 @@ def test_a_model_listed_without_reasoning_among_its_parameters_cannot_reason():
 
 def test_a_model_listed_without_any_supported_parameters_cannot_reason():
     assert not OpenRouterListing("openai/gpt-4o", {}).can_reason()
+
+
+def test_a_listed_output_cap_limits_a_models_output():
+    entry = {"context_length": 400000, "top_provider": {"max_completion_tokens": 128000}}
+    assert OpenRouterListing("openai/gpt-6.1-sol", entry).max_output_tokens() == 128000
+
+
+def test_a_model_listed_without_an_output_cap_can_fill_its_context_window():
+    entry = {"context_length": 400000, "top_provider": {"max_completion_tokens": None}}
+    assert OpenRouterListing("openai/gpt-6.1-sol", entry).max_output_tokens() == 400000
